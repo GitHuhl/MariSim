@@ -1,0 +1,9 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://tests/hull_float.gd" id="1_hull"]
+[ext_resource type="PackedScene" path="res://main.tscn" id="2_main"]
+
+[node name="HullFloat" type="Node3D"]
+script = ExtResource("1_hull")
+
+[node name="Main" parent="." instance=ExtResource("2_main")]

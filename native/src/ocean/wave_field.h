@@ -102,6 +102,9 @@ public:
 	// first solve rest + D_xz(rest) = (x, z) for the rest position (safeguarded Newton).
 	// `residual` (optional) receives |rest + D_xz(rest) - (x, z)| in metres.
 	double height(double x, double z, int iterations = 5, double *residual = nullptr) const;
+	// Same, warm-started: (offset_x, offset_z) is the horizontal displacement found last time
+	// for a nearby query (e.g. the same hull vertex one physics step ago) and is updated.
+	double height_warm(double x, double z, double &offset_x, double &offset_z, int iterations = 5, double *residual = nullptr) const;
 
 private:
 	Settings settings;

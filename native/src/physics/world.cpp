@@ -1,0 +1,137 @@
+#include "world.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace marisim::physics {
+
+namespace {
+
+Mat3 inverse_diagonal(const Mat3 &m) {
+	return Mat3::diagonal(1.0 / m.m[0][0], 1.0 / m.m[1][1], 1.0 / m.m[2][2]);
+}
+
+} // namespace
+
+Vec3 HullBody::angular_velocity() const {
+	const Mat3 r = rotation();
+	return r * (inverse_inertia_hull * (r.transposed() * state.angular_momentum));
+}
+
+World::World() = default;
+
+void World::set_fixed_dt(double new_dt) {
+	if (new_dt > 0.0) {
+		dt = new_dt;
+	}
+}
+
+int World::add_ocean_cascade(const ocean::CascadeParams &params, double time_offset) {
+	const int index = waves.add_cascade(params);
+	if (index >= 0) {
+		time_offsets.push_back(time_offset);
+		cascade_times.assign(time_offsets.size(), 0.0);
+		for (size_t i = 0; i < time_offsets.size(); ++i) {
+			cascade_times[i] = time_offsets[i] + time();
+		}
+		waves.evaluate(cascade_times);
+	}
+	return index;
+}
+
+double World::ocean_height(double x, double z) const {
+	return waves.cascade_count() > 0 ? waves.height(x, z) : 0.0;
+}
+
+int World::add_hull_body(const HullMesh &hull, double mass, const Vec3 &com, const Vec3 &gyration, const Vec3 &position,
+		double yaw) {
+	HullBody b;
+	b.hull = hull;
+	b.mass = mass;
+	b.centre_of_mass_hull = com;
+	b.inertia_hull = Mat3::diagonal(mass * gyration.x * gyration.x, mass * gyration.y * gyration.y, mass * gyration.z * gyration.z);
+	b.inverse_inertia_hull = inverse_diagonal(b.inertia_hull);
+	Vec3 lo, hi;
+	hull.bounds(lo, hi);
+	b.hull_length = std::max(hi.z - lo.z, 1e-3);
+	b.hull_area = std::max(hull.surface_area(), 1e-6);
+
+	b.state.orientation = Quat::from_axis_angle({ 0, 1, 0 }, yaw);
+	b.state.centre_of_mass = position + b.state.orientation.to_mat3() * com;
+	b.previous = b.state;
+	bodies.push_back(std::move(b));
+	return int(bodies.size()) - 1;
+}
+
+void World::integrate(HullBody &b, const Vec3 &force, const Vec3 &torque) const {
+	// Semi-implicit (symplectic) Euler: velocities first, then positions with the new ones.
+	BodyState &s = b.state;
+	s.velocity += force * (dt / b.mass);
+	s.angular_momentum += torque * dt;
+	s.centre_of_mass += s.velocity * dt;
+	const Vec3 w = b.angular_velocity();
+	const Quat dq{ 0.0, w.x, w.y, w.z };
+	const Quat q = s.orientation;
+	const Quat qdot = dq * q;
+	s.orientation = Quat{ q.w + 0.5 * dt * qdot.w, q.x + 0.5 * dt * qdot.x, q.y + 0.5 * dt * qdot.y, q.z + 0.5 * dt * qdot.z }.normalized();
+}
+
+void World::step() {
+	if (waves.cascade_count() > 0) {
+		for (size_t i = 0; i < time_offsets.size(); ++i) {
+			cascade_times[i] = time_offsets[i] + time();
+		}
+		waves.evaluate(cascade_times);
+	}
+	const FlatWater flat(0.0);
+	const OceanSurface ocean_surface(waves);
+	const WaterSurface &water = waves.cascade_count() > 0 ? static_cast<const WaterSurface &>(ocean_surface) : flat;
+
+	for (HullBody &b : bodies) {
+		b.previous = b.state;
+		BodyKinematics k;
+		k.centre_of_mass = b.state.centre_of_mass;
+		k.rotation = b.rotation();
+		k.hull_origin = b.hull_origin();
+		k.velocity = b.state.velocity;
+		k.angular_velocity = b.angular_velocity();
+		k.mass = b.mass;
+		k.hull_length = b.hull_length;
+		k.hull_area = b.hull_area;
+		compute_hydro_forces(b.hull, k, water, b.hydro, dt, b.workspace, b.last);
+
+		const Vec3 gravity{ 0.0, -b.hydro.gravity * b.mass, 0.0 };
+		integrate(b, b.last.force + gravity, b.last.torque);
+	}
+	++steps;
+}
+
+int World::advance(double elapsed, int max_steps) {
+	accumulator += std::max(0.0, elapsed);
+	int n = 0;
+	while (accumulator >= dt && n < max_steps) {
+		step();
+		accumulator -= dt;
+		++n;
+	}
+	if (n == max_steps && accumulator >= dt) {
+		accumulator = std::fmod(accumulator, dt);
+	}
+	return n;
+}
+
+double displaced_volume_at_draft(const HullMesh &hull, double draft, const HydroParams &params) {
+	BodyKinematics k;
+	k.rotation = Mat3();
+	k.hull_origin = { 0.0, -draft, 0.0 };
+	k.centre_of_mass = k.hull_origin;
+	k.mass = 1.0;
+	HydroParams p = params;
+	p.slamming = false;
+	HydroWorkspace ws;
+	HydroResult r;
+	compute_hydro_forces(hull, k, FlatWater(0.0), p, 0.0, ws, r);
+	return r.hydrostatic_force.y / (p.water_density * p.gravity);
+}
+
+} // namespace marisim::physics

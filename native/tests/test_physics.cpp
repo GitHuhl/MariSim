@@ -1,0 +1,302 @@
+// Unit tests for the hull physics (native/src/physics), against closed-form naval
+// architecture results. Built and run by `nix flake check`.
+#include "physics/hull.h"
+#include "physics/hydro.h"
+#include "physics/world.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+using namespace marisim;
+using namespace marisim::physics;
+
+namespace {
+
+int failures = 0;
+
+void check(bool ok, const char *what, double value = 0.0, double limit = 0.0) {
+	std::printf("%s %-62s value=%.4g limit=%.4g\n", ok ? "PASS" : "FAIL", what, value, limit);
+	if (!ok) {
+		++failures;
+	}
+}
+
+constexpr double RHO = 1025.0, G = 9.81;
+constexpr double L = 40.0, B = 10.0, D = 6.0, T = 3.0; // box barge
+
+HydroParams no_damping() {
+	HydroParams p;
+	p.pressure_drag_linear = p.pressure_drag_quadratic = 0.0;
+	p.suction_drag_linear = p.suction_drag_quadratic = 0.0;
+	p.viscous_drag = false;
+	p.slamming = false;
+	return p;
+}
+
+// Box barge floating at draft T with its centre of gravity `kg` above the keel.
+World box_world(double kg, double initial_draft, double heel_deg, const HydroParams &hydro) {
+	World w;
+	const double mass = RHO * L * B * T;
+	const int id = w.add_hull_body(make_box_hull(L, B, D), mass, { 0, kg, 0 }, { 0.25 * L, 0.25 * L, 0.4 * B }, { 0, -initial_draft, 0 }, 0.0);
+	HullBody &b = w.body(id);
+	b.hydro = hydro;
+	// Heel about the centre of mass (rotate around the longitudinal z axis).
+	const Quat q = Quat::from_axis_angle({ 0, 0, 1 }, heel_deg * M_PI / 180.0);
+	const Vec3 origin = b.hull_origin();
+	b.state.orientation = q;
+	b.state.centre_of_mass = origin + q.to_mat3() * b.centre_of_mass_hull;
+	b.previous = b.state;
+	return w;
+}
+
+double heel_deg(const HullBody &b) {
+	return std::asin(std::clamp((b.rotation() * Vec3{ 1, 0, 0 }).y, -1.0, 1.0)) * 180.0 / M_PI;
+}
+
+// Mean period from upward zero crossings of a sampled signal (about its mean).
+double measure_period(const std::vector<double> &s, double dt) {
+	double mean = 0.0;
+	for (double v : s) {
+		mean += v;
+	}
+	mean /= s.size();
+	std::vector<double> crossings;
+	for (size_t i = 1; i < s.size(); ++i) {
+		const double a = s[i - 1] - mean, b = s[i] - mean;
+		if (a < 0.0 && b >= 0.0) {
+			crossings.push_back((i - 1 + a / (a - b)) * dt);
+		}
+	}
+	if (crossings.size() < 3) {
+		return 0.0;
+	}
+	return (crossings.back() - crossings.front()) / (crossings.size() - 1);
+}
+
+void test_hull_meshes() {
+	const HullMesh box = make_box_hull(L, B, D);
+	check(std::abs(box.volume() - L * B * D) < 1e-9, "box hull volume", box.volume(), L * B * D);
+	check(box.closure_error() < 1e-12, "box hull is closed", box.closure_error(), 1e-12);
+
+	const HullMesh ship = make_ship_hull(ShipHullShape());
+	check(ship.closure_error() < 1e-12, "ship hull is closed", ship.closure_error(), 1e-12);
+	check(ship.volume() > 0.0, "ship hull winding is outward (volume > 0)", ship.volume(), 0.0);
+	check(ship.triangle_count() >= 200 && ship.triangle_count() <= 1000, "ship hull has 200-1000 triangles", ship.triangle_count(), 1000);
+	const double cb = ship.volume() / (60.0 * 12.0 * 7.0);
+	check(cb > 0.5 && cb < 0.85, "ship hull block coefficient is ship-like", cb, 0.85);
+}
+
+// Hydrostatic force and moment against a voxel integration of the submerged volume of a
+// heeled, trimmed box (independent of the triangle clipping).
+void test_hydrostatics_vs_voxels() {
+	const HullMesh box = make_box_hull(L, B, D);
+	const Quat q = Quat::from_axis_angle({ 0, 0, 1 }, 0.25) * Quat::from_axis_angle({ 1, 0, 0 }, 0.05);
+	BodyKinematics k;
+	k.rotation = q.to_mat3();
+	k.hull_origin = { 3.0, -3.2, -2.0 };
+	k.centre_of_mass = k.hull_origin + k.rotation * Vec3{ 0, 2.5, 0 };
+	k.mass = 1.0;
+	HydroWorkspace ws;
+	HydroResult r;
+	compute_hydro_forces(box, k, FlatWater(0.0), no_damping(), 0.0, ws, r);
+
+	const int nx = 100, ny = 60, nz = 400;
+	double vol = 0.0;
+	Vec3 c;
+	const double dv = (B / nx) * (D / ny) * (L / nz);
+	for (int i = 0; i < nx; ++i) {
+		for (int j = 0; j < ny; ++j) {
+			for (int l = 0; l < nz; ++l) {
+				const Vec3 p{ -B / 2 + (i + 0.5) * B / nx, (j + 0.5) * D / ny, -L / 2 + (l + 0.5) * L / nz };
+				const Vec3 w = k.hull_origin + k.rotation * p;
+				if (w.y < 0.0) {
+					vol += dv;
+					c += w * dv;
+				}
+			}
+		}
+	}
+	c = c / vol;
+	const Vec3 f_ref{ 0, RHO * G * vol, 0 };
+	const Vec3 tau_ref = cross(c - k.centre_of_mass, f_ref);
+	const double f_err = length(r.hydrostatic_force - f_ref) / length(f_ref);
+	const double tau_err = length(r.hydrostatic_torque - tau_ref) / (length(f_ref) * B);
+	check(f_err < 2e-3, "buoyancy = rho g V_submerged (heeled box, vs voxels)", f_err, 2e-3);
+	check(tau_err < 2e-3, "buoyancy moment = (B - G) x F (vs voxels)", tau_err, 2e-3);
+
+	// Upright: exactly rho g L B T and no moment about the centre of buoyancy.
+	k.rotation = Mat3();
+	k.hull_origin = { 0, -T, 0 };
+	k.centre_of_mass = { 0, -T / 2, 0 };
+	compute_hydro_forces(box, k, FlatWater(0.0), no_damping(), 0.0, ws, r);
+	const double exact = RHO * G * L * B * T;
+	check(std::abs(r.hydrostatic_force.y - exact) < 1e-9 * exact, "upright box: buoyancy exact", r.hydrostatic_force.y, exact);
+	check(length(r.hydrostatic_torque) < 1e-6 * exact, "upright box: no moment about centre of buoyancy", length(r.hydrostatic_torque), 1e-6 * exact);
+	check(std::abs(displaced_volume_at_draft(box, T) - L * B * T) < 1e-9, "displaced_volume_at_draft (box)", displaced_volume_at_draft(box, T), L * B * T);
+}
+
+void test_equilibrium_draft() {
+	World w = box_world(2.0, 2.0, 0.0, HydroParams());
+	w.body(0).state.velocity = { 0, -1.0, 0 };
+	for (int i = 0; i < 120 * 60; ++i) {
+		w.step();
+	}
+	const double draft = -w.body(0).hull_origin().y;
+	check(std::abs(draft - T) < 0.005 * T, "box settles at draft m / (rho L B) (m)", draft, T);
+}
+
+void test_heave_period() {
+	World w = box_world(2.0, T + 0.1, 0.0, no_damping());
+	std::vector<double> heave;
+	for (int i = 0; i < 120 * 40; ++i) {
+		w.step();
+		heave.push_back(w.body(0).state.centre_of_mass.y);
+	}
+	const double expected = 2.0 * M_PI * std::sqrt(T / G); // no added mass in the model
+	const double period = measure_period(heave, w.fixed_dt());
+	check(std::abs(period - expected) < 0.01 * expected, "heave period 2 pi sqrt(T / g) (s)", period, expected);
+}
+
+void test_roll() {
+	const double kb = T / 2, bm = B * B / (12 * T);
+	{
+		const double kg = 3.5, gm = kb + bm - kg;
+		World w = box_world(kg, T, 2.0, no_damping());
+		std::vector<double> roll;
+		for (int i = 0; i < 120 * 90; ++i) {
+			w.step();
+			roll.push_back(heel_deg(w.body(0)));
+		}
+		const double expected = 2.0 * M_PI * 0.4 * B / std::sqrt(G * gm);
+		const double period = measure_period(roll, w.fixed_dt());
+		check(std::abs(period - expected) < 0.02 * expected, "roll period 2 pi k / sqrt(g GM), GM > 0 (s)", period, expected);
+		const double peak = *std::max_element(roll.begin(), roll.end());
+		check(peak < 2.2, "GM > 0: undamped roll stays bounded (deg)", peak, 2.2);
+	}
+	{
+		// Negative GM: the box lolls to the wall-sided angle tan(phi) = sqrt(-2 GM / BM).
+		const double kg = 4.6, gm = kb + bm - kg;
+		World w = box_world(kg, T, 1.0, HydroParams());
+		for (int i = 0; i < 120 * 240; ++i) {
+			w.step();
+		}
+		const double expected = std::atan(std::sqrt(-2.0 * gm / bm)) * 180.0 / M_PI;
+		const double heel = std::abs(heel_deg(w.body(0)));
+		check(std::abs(heel - expected) < 1.5, "GM < 0: settles at the angle of loll (deg)", heel, expected);
+	}
+}
+
+void test_damping() {
+	World w = box_world(2.0, T + 0.5, 0.0, HydroParams());
+	std::vector<double> heave;
+	for (int i = 0; i < 120 * 20; ++i) {
+		w.step();
+		heave.push_back(w.body(0).state.centre_of_mass.y - (2.0 - T));
+	}
+	// Logarithmic decrement between the first two downward peaks (heave below equilibrium).
+	std::vector<double> peaks;
+	for (size_t i = 1; i + 1 < heave.size(); ++i) {
+		if (heave[i] < heave[i - 1] && heave[i] <= heave[i + 1] && heave[i] < 0.0) {
+			peaks.push_back(-heave[i]);
+		}
+	}
+	double zeta = 0.0;
+	if (peaks.size() >= 2) {
+		const double delta = std::log(peaks[0] / peaks[1]);
+		zeta = delta / std::sqrt(4 * M_PI * M_PI + delta * delta);
+	}
+	check(zeta > 0.05 && zeta < 0.4, "default drag gives ship-like heave damping ratio", zeta, 0.4);
+}
+
+World wave_world(const Vec3 &position) {
+	World w;
+	ocean::CascadeParams c1;
+	c1.tile_length_x = c1.tile_length_y = 88.0;
+	c1.wind_speed = 10.0;
+	c1.wind_direction_deg = 20.0;
+	c1.fetch_length_km = 150.0;
+	c1.seed_x = 1234;
+	c1.seed_y = -4321;
+	ocean::CascadeParams c2 = c1;
+	c2.tile_length_x = c2.tile_length_y = 57.0;
+	c2.displacement_scale = 0.75;
+	c2.wind_speed = 5.0;
+	c2.spread = 0.4;
+	c2.seed_x = -77;
+	c2.seed_y = 905;
+	w.add_ocean_cascade(c1, 120.0);
+	w.add_ocean_cascade(c2, 120.0 + M_PI);
+
+	const HullMesh hull = make_ship_hull(ShipHullShape());
+	const double draft = 3.5;
+	const double mass = RHO * displaced_volume_at_draft(hull, draft);
+	w.add_hull_body(hull, mass, { 0, 4.5, 1.0 }, { 0.25 * 60, 0.26 * 60, 0.38 * 12 }, position + Vec3{ 0, -draft, 0 }, 0.3);
+	return w;
+}
+
+bool same_state(const BodyState &a, const BodyState &b) {
+	return std::memcmp(&a, &b, sizeof(BodyState)) == 0;
+}
+
+void test_waves_determinism_and_translation() {
+	World a = wave_world({ 0, 0, 0 });
+	World b = wave_world({ 0, 0, 0 });
+	// Common period of the 88 m and 57 m tiles is 5016 m; move 100 km away along both axes.
+	const Vec3 shift{ 5016.0 * 20, 0, -5016.0 * 10 };
+	World c = wave_world(shift);
+
+	double max_roll = 0.0, min_y = 1e9, max_y = -1e9;
+	bool finite = true;
+	const auto t0 = std::chrono::steady_clock::now();
+	const int steps = 120 * 60;
+	for (int i = 0; i < steps; ++i) {
+		a.step();
+		b.step();
+		c.step();
+		const HullBody &h = a.body(0);
+		finite = finite && std::isfinite(h.state.centre_of_mass.y) && std::isfinite(h.state.orientation.w);
+		max_roll = std::max(max_roll, std::abs(heel_deg(h)));
+		min_y = std::min(min_y, h.state.centre_of_mass.y);
+		max_y = std::max(max_y, h.state.centre_of_mass.y);
+	}
+	const double ms_per_step = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / (3.0 * steps);
+
+	check(finite, "60 s in waves: state stays finite");
+	check(min_y > -6.0 && max_y < 6.0, "60 s in waves: stays afloat (CoG height range, m)", max_y - min_y, 12.0);
+	check(max_roll < 45.0, "60 s in waves (GM 1 m, Hs ~6 m): no capsize (max roll, deg)", max_roll, 45.0);
+	check(same_state(a.body(0).state, b.body(0).state), "two identical worlds are bit-identical after 60 s");
+	const double drift = length((c.body(0).state.centre_of_mass - shift) - a.body(0).state.centre_of_mass);
+	check(drift < 1e-6, "same motion 100 km from the origin (m)", drift, 1e-6);
+	std::printf("INFO 60 m ship (%d triangles) in waves: %.3f ms per 1/120 s step incl. ocean, roll max %.1f deg, heave range %.2f m\n",
+			a.body(0).hull.triangle_count(), ms_per_step, max_roll, max_y - min_y);
+}
+
+void test_advance_clock() {
+	World w;
+	int total = 0;
+	for (int i = 0; i < 100; ++i) {
+		total += w.advance(1.0 / 60.0);
+	}
+	check(total == 200 && w.step_count() == 200, "advance(): 100 frames of 1/60 s = 200 steps of 1/120 s", total, 200);
+	check(w.time() == 200.0 * w.fixed_dt(), "time is step_count * dt exactly", w.time(), 200.0 * w.fixed_dt());
+}
+
+} // namespace
+
+int main() {
+	test_hull_meshes();
+	test_hydrostatics_vs_voxels();
+	test_equilibrium_draft();
+	test_heave_period();
+	test_roll();
+	test_damping();
+	test_advance_clock();
+	test_waves_determinism_and_translation();
+	std::printf("%s (%d failure%s)\n", failures ? "FAILED" : "OK", failures, failures == 1 ? "" : "s");
+	return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+}

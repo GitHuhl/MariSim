@@ -292,6 +292,11 @@ void WaveField::displacement_with_gradient(double x, double z, Vec3d &d, Vec3d &
 }
 
 double WaveField::height(double x, double z, int iterations, double *residual) const {
+	double ox = 0.0, oz = 0.0;
+	return height_warm(x, z, ox, oz, iterations, residual);
+}
+
+double WaveField::height_warm(double x, double z, double &offset_x, double &offset_z, int iterations, double *residual) const {
 	// Solve F(q) = q + D_xz(q) - (x, z) = 0. Newton on the interpolant converges quadratically
 	// where the surface is not folding; where the Jacobian det(I + dD) is near zero (steep,
 	// nearly breaking crests) take a plain fixed-point step instead. Steps are clamped and the
@@ -299,8 +304,8 @@ double WaveField::height(double x, double z, int iterations, double *residual) c
 	// count and evaluation order keep it deterministic.
 	constexpr double min_det = 0.05;
 	constexpr double max_step = 2.0; // m
-	double qx = x, qz = z;
-	double best_r = 1e300, best_h = 0.0;
+	double qx = x - offset_x, qz = z - offset_z;
+	double best_r = 1e300, best_h = 0.0, best_ox = offset_x, best_oz = offset_z;
 	for (int i = 0;; ++i) {
 		Vec3d d, d_dx, d_dz;
 		displacement_with_gradient(qx, qz, d, d_dx, d_dz);
@@ -310,6 +315,8 @@ double WaveField::height(double x, double z, int iterations, double *residual) c
 		if (r < best_r) {
 			best_r = r;
 			best_h = d.y;
+			best_ox = d.x;
+			best_oz = d.z;
 		}
 		if (i == iterations || r < 1e-9) {
 			break;
@@ -333,6 +340,8 @@ double WaveField::height(double x, double z, int iterations, double *residual) c
 		qx -= sx;
 		qz -= sz;
 	}
+	offset_x = best_ox;
+	offset_z = best_oz;
 	if (residual) {
 		*residual = best_r;
 	}

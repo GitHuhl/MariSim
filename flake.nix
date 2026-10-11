@@ -49,33 +49,38 @@
         '';
       };
 
-      # Pure C++ unit tests for native/src/ocean (no Godot needed).
-      oceanTests = pkgs.stdenv.mkDerivation {
-        pname = "marisim-ocean-tests";
+      # Pure C++ unit tests for native/src/{ocean,physics} (no Godot needed).
+      nativeTests = pkgs.stdenv.mkDerivation {
+        pname = "marisim-native-tests";
         version = "0.1.0";
         src = lib.fileset.toSource {
           root = ./native;
-          fileset = lib.fileset.unions [ ./native/src/ocean ./native/tests ];
+          fileset = lib.fileset.unions [ ./native/src/ocean ./native/src/physics ./native/tests ];
         };
         buildPhase = ''
           runHook preBuild
-          $CXX -std=c++17 -O2 -fno-exceptions -Wall -Wextra -Werror -Isrc \
-            src/ocean/*.cpp tests/test_ocean.cpp -o test_ocean
+          flags="-std=c++17 -O2 -fno-exceptions -Wall -Wextra -Werror -Isrc"
+          $CXX $flags src/ocean/*.cpp tests/test_ocean.cpp -o test_ocean
+          $CXX $flags src/ocean/*.cpp src/physics/*.cpp tests/test_physics.cpp -o test_physics
           ./test_ocean | tee test_ocean.log
+          ./test_physics | tee test_physics.log
           runHook postBuild
         '';
         installPhase = ''
-          install -Dm644 test_ocean.log $out/test_ocean.log
+          install -Dm644 -t $out test_ocean.log test_physics.log
         '';
       };
 
       # Smoke test without a GPU, on lavapipe under Xvfb. Imports the project,
       # checks the GDExtension loads, compares the CPU ocean against the GPU
-      # render texel by texel, and renders the main scene and the buoy scene to
-      # frames in $MARISIM_SMOKE_OUT (default ./smoke-out). Fails on any
+      # render texel by texel, and renders the main scene, the buoy scene and
+      # the floating-hull scene (which asserts the ship floats) to frames in
+      # $MARISIM_SMOKE_OUT (default ./smoke-out). Fails on any
       # script/shader/engine error. If native/bin has no library yet, the
       # Nix-built one is installed there (a local scons build is never replaced).
-      smoke = pkgs.writeShellApplication {
+      # withNative: install the Nix-built library if native/bin has none (for `nix run`). The
+      # dev shell's copy doesn't, so a C++ compile error never blocks entering the shell.
+      mkSmoke = withNative: pkgs.writeShellApplication {
         name = "marisim-smoke";
         runtimeInputs = [ godot pkgs.xvfb-run pkgs.gnugrep pkgs.coreutils ];
         text = ''
@@ -97,8 +102,12 @@
 
           lib="$project/native/bin/libmarisim.linux.template_debug.x86_64.so"
           if [ ! -e "$lib" ]; then
+            ${if withNative then ''
             echo ">> no local native build; installing the Nix-built library"
             install -Dm644 ${native}/lib/libmarisim.linux.template_debug.x86_64.so "$lib"
+            '' else ''
+            echo ">> FAIL: $lib missing; build it first: (cd native && scons)"; exit 1
+            ''}
           fi
 
           echo ">> loading GDExtension"
@@ -116,6 +125,11 @@
           gd --resolution 1280x720 --fixed-fps 30 --quit-after "$frames" \
             --write-movie "$out/buoys/frame.png" res://tests/ocean_buoys.tscn 2>&1 | tee -a "$log"
 
+          echo ">> hull scene: ship on physics-driven waves, 7700 km from the origin -> $out/hull"
+          mkdir -p "$out/hull"
+          gd --resolution 1280x720 --fixed-fps 30 --quit-after 1000 \
+            --write-movie "$out/hull/frame.png" res://tests/hull_float.tscn 2>&1 | tee -a "$log"
+
           # Ignored: the ambient audio loops' WAV playbacks are still referenced
           # when --quit-after exits on the dummy audio driver (exit-time only).
           if grep -E "SCRIPT ERROR|Parse Error|SHADER ERROR|^ERROR:|MariSimNative not registered" "$log" \
@@ -125,6 +139,8 @@
           echo ">> OK"
         '';
       };
+      smoke = mkSmoke true;
+      smokeDev = mkSmoke false;
     in
     {
       packages.${system} = {
@@ -139,13 +155,13 @@
 
       checks.${system} = {
         inherit native;
-        ocean-tests = oceanTests;
+        native-tests = nativeTests;
       };
 
       devShells.${system}.default = pkgs.mkShell {
         packages = [
           godot
-          smoke
+          smokeDev
           pkgs.scons
           pkgs.python3
           pkgs.clang-tools # clangd

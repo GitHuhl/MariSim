@@ -20,7 +20,7 @@ Other entry points:
 | --- | --- |
 | `nix build .#native` | Pure, sandboxed build of the GDExtension |
 | `nix flake check` | Runs the pure build (catches compile errors) and the C++ unit tests (`native/tests/`) |
-| `nix run .#smoke` / `marisim-smoke` | On software Vulkan (lavapipe) under Xvfb, no GPU needed: imports the project, checks the GDExtension loads, compares the CPU ocean with the GPU render texel by texel, renders the main scene and the buoy scene (`tests/ocean_buoys.tscn`) to `smoke-out/`, and fails on any script/shader/engine error. |
+| `nix run .#smoke` / `marisim-smoke` | On software Vulkan (lavapipe) under Xvfb, no GPU needed: imports the project, checks the GDExtension loads, compares the CPU ocean with the GPU render texel by texel, renders the main scene, the buoy scene (`tests/ocean_buoys.tscn`) and a ship floating 7700 km from the origin (`tests/hull_float.tscn`, asserts it floats) to `smoke-out/`, and fails on any script/shader/engine error. |
 
 Pinned versions live in `flake.lock`: nixpkgs `nixos-26.05` (Godot 4.6.3) and godot-cpp
 `10.0.0-stable` built with `api_version` matching the Godot minor version.
@@ -30,7 +30,7 @@ Pinned versions live in `flake.lock`: nixpkgs `nixos-26.05` (Godot 4.6.3) and go
 | Path | |
 | --- | --- |
 | `assets/`, `main.*`, `addons/imgui-godot/` | Ocean renderer imported from GodotOceanWaves (see below) |
-| `native/` | C++ GDExtension (`SConstruct`, `src/`, `marisim.gdextension`); `src/ocean/` is the Godot-free CPU ocean, `tests/` its unit tests |
+| `native/` | C++ GDExtension (`SConstruct`, `src/`, `marisim.gdextension`); `src/ocean/` (CPU ocean) and `src/physics/` (hull physics) are Godot-free, `tests/` holds their unit tests |
 | `tests/` | Godot test scripts and scenes used by the smoke test |
 | `docs/` | Design plan; upstream README kept for reference |
 

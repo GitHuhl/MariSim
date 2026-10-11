@@ -10,7 +10,8 @@ Non-negotiable for the author: realistic wakes (Kelvin wake, bow/stern waves, tu
 | --- | --- |
 | 1. Repo setup | **Done.** 2Retr0 imported with history; runs on Godot 4.6.3 (nixos-26.05); GDExtension skeleton (`MariSimNative`) builds and loads; Nix flake + headless smoke test. |
 | 2. CPU wave sampler | **Done.** `OceanSampler` (C++) reproduces the GPU ocean: 0.04 % RMS / 4 mm max vs. the GPU texture, checked texel by texel on every smoke run; buoys rendered on the GPU water confirm it visually. See *CPU wave sampler* below. |
-| 3–9 | Not started. |
+| 3. Triangle-buoyancy hull | **Done.** `SimWorld` (C++): fixed-step physics that owns the clock, Kerner-style triangle hull forces, floating origin end to end. Matches closed-form hydrostatics (see *Hull physics* below); a 60 m ship floats in the scene's Hs ≈ 6 m sea 7700 km from the origin. |
+| 4–9 | Not started. |
 
 ### Decisions taken
 
@@ -30,10 +31,26 @@ Non-negotiable for the author: realistic wakes (Kelvin wake, bow/stern waves, tu
 - **Floating origin ready.** Inputs are absolute world `double`s; coordinates are wrapped per tile in double before use (exact periodicity verified 88 km out).
 - **Deterministic.** Fixed iteration counts and evaluation order, no `-ffast-math`, double precision throughout; two instances give bit-identical results. Cross-machine bit-exactness additionally needs the same libm, which the Nix-pinned glibc gives on Linux.
 
-Follow-ups (for step 3, when physics owns the clock):
-- Drive cascade wave times from the physics clock (`time_offset_i + t_physics`) and feed the same times to the GPU, instead of the GPU's frame-delta accumulation in `water.gd`.
-- Floating-origin rebase must offset the water shader's `UV = VERTEX.xz` (per cascade, wrapped mod tile length on the CPU in double) so waves don't jump on rebase.
-- Physics should ignore cascades whose `displacement_scale` is 0 (it does) and the shader's 150 m visual displacement fade (it does: rendering only).
+### Hull physics (step 3)
+
+`native/src/physics/` (pure C++, unit-tested by `nix flake check`) and its Godot wrapper `SimWorld`.
+
+- **Clock.** Fixed step (default 1/120 s), `time = step_count * dt` exactly. Each step evaluates the CPU ocean at `time_offset_i + time` and the renderer is handed the same time (`water.set_wave_time`), so the GPU waves follow physics instead of accumulating frame deltas. `advance(delta)` runs whole steps from real time; render transforms are interpolated between the last two steps.
+- **Rigid body.** Double precision; semi-implicit Euler on linear and angular momentum, quaternion orientation. Mass, centre of gravity and radii of gyration are given explicitly (ship loading, not the hull's volume).
+- **Hydrostatics.** Every hull triangle is clipped at the waterline using the surface height at its vertices; on the submerged part depth is linear, so pressure force and moment are integrated in closed form (exact buoyancy and centre of pressure, no sub-triangle splitting).
+- **Damping.** Kerner pressure drag / suction (stand-in for wave radiation damping; defaults give heave damping ratio ≈ 0.17), ITTC-57 skin friction, slamming from the growth of swept submerged volume.
+- **Floating origin.** `SimWorld.set_origin` + `water.set_origin_offset`: render space is world minus origin; the water and spray shaders add a per-cascade UV offset wrapped to the tile in double, so waves stay put in world space.
+- **Hulls.** `make_ship_hull` (parametric U/V sections, transom stern; 610 triangles, Cb ≈ 0.68), `make_box_hull`, `get_displaced_volume` to load to a draft. Winding is counter-clockwise from outside; flip for Godot rendering.
+
+Verified (unit tests): buoyancy and its moment vs. voxel integration of a heeled, trimmed box (≤ 1e-5); equilibrium draft; heave period 2π√(T/g) (3.475 s, exact); roll period 2πk/√(g·GM) (9.09 vs 9.10 s); negative GM settles at the wall-sided angle of loll (25.7°, exact); damping ratio; bit-identical determinism; identical motion 100 km from the origin (1e-9 m). Cost: 0.85 ms per step for a 610-triangle ship including the ocean.
+
+Visual / integration (`tests/hull_float.tscn`, in the smoke test): ship and buoys sit in the rendered waves 7700 km from the origin; a control run without the shader origin offset visibly fails (hull in the air, buoys off the surface).
+
+Known gaps, by the step that should take them:
+- Added mass is not modelled (heave/roll periods are the dry-mass ones; real ships are 10–30 % slower). Add with step 9 (MMG uses it too).
+- Water is treated as at rest: wave orbital velocities don't enter the drag terms yet (needs ∂D/∂t from the ocean; one more FFT layer).
+- Kerner pressure drag also resists surge/sway/yaw; when MMG lands (step 9) restrict it to the vertical modes or retune, to avoid double-counting manoeuvring resistance.
+- The renderer's GPU push constant time is float32: after ~a day of sim time, short waves jitter. Wrap or rebase wave time before long sessions.
 
 ## Changes to upstream
 
@@ -43,6 +60,7 @@ Changes made to the imported GodotOceanWaves code (anything not listed is unmodi
 - `assets/water/clipmap_{high,low}.obj.import`: `generate_lods=false`, `generate_shadow_mesh=false`. Godot 4.4+ added automatic mesh LOD to the OBJ importer (on by default), which would decimate the flat clipmap grid at distance and flatten displaced waves toward the horizon.
 - `assets/shaders/compute/fft_compute.glsl`: threads past `map_size` no longer `return` before the `barrier()` calls (undefined behaviour). With map sizes below 1024 (128/256/512 in the UI) the FFT produced all zeros on Mesa lavapipe; other drivers may be affected too.
 - `assets/water/wave_generator.gd`: displacement texture gets `TEXTURE_USAGE_CAN_COPY_FROM_BIT` so it can be read back (GPU-vs-CPU test, later the local wake sim).
+- Physics clock and floating origin: `wave_cascade_parameters.gd` gains `time_offset`; `water.gd` gains `set_wave_time()` (cascade time = `time_offset` + physics time) and `set_origin_offset()` (per-cascade `map_offsets` uniform); `wave_generator.gd`'s `update()` takes `advance_time`; `water.gdshader` and `sea_spray_particle.gdshader` add `map_offsets[i]` to their texture coordinates. Without these calls everything behaves as upstream.
 - `project.godot`: renamed to MariSim, feature tag 4.6; other `.import` / `.uid` changes are Godot's own 4.3 → 4.6 migration.
 - `README.md` moved to `docs/upstream/GodotOceanWaves-README.md`.
 

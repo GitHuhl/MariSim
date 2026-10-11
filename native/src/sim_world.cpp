@@ -1,0 +1,249 @@
+#include "sim_world.h"
+
+#include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/core/error_macros.hpp>
+#include <godot_cpp/variant/basis.hpp>
+#include <godot_cpp/variant/quaternion.hpp>
+#include <godot_cpp/variant/vector2.hpp>
+#include <godot_cpp/variant/vector2i.hpp>
+
+#include <cmath>
+
+using namespace godot;
+namespace ph = marisim::physics;
+
+namespace {
+
+ph::HullMesh to_hull(const PackedVector3Array &vertices, const PackedInt32Array &indices) {
+	ph::HullMesh h;
+	h.vertices.reserve(vertices.size());
+	for (int64_t i = 0; i < vertices.size(); ++i) {
+		const Vector3 v = vertices[i];
+		h.vertices.push_back({ v.x, v.y, v.z });
+	}
+	h.indices.reserve(indices.size());
+	for (int64_t i = 0; i < indices.size(); ++i) {
+		h.indices.push_back(indices[i]);
+	}
+	return h;
+}
+
+Dictionary hull_to_dictionary(const ph::HullMesh &h) {
+	PackedVector3Array v;
+	v.resize(int64_t(h.vertices.size()));
+	for (size_t i = 0; i < h.vertices.size(); ++i) {
+		v.set(int64_t(i), Vector3(h.vertices[i].x, h.vertices[i].y, h.vertices[i].z));
+	}
+	PackedInt32Array idx;
+	idx.resize(int64_t(h.indices.size()));
+	for (size_t i = 0; i < h.indices.size(); ++i) {
+		idx.set(int64_t(i), h.indices[i]);
+	}
+	Dictionary d;
+	d["vertices"] = v;
+	d["indices"] = idx;
+	return d;
+}
+
+bool valid_hull(const ph::HullMesh &h) {
+	if (h.indices.empty() || h.indices.size() % 3 != 0) {
+		return false;
+	}
+	for (int i : h.indices) {
+		if (i < 0 || size_t(i) >= h.vertices.size()) {
+			return false;
+		}
+	}
+	return true;
+}
+
+Quaternion to_godot(const ph::Quat &q) {
+	return Quaternion(q.x, q.y, q.z, q.w);
+}
+
+} // namespace
+
+void SimWorld::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_fixed_dt", "seconds"), &SimWorld::set_fixed_dt);
+	ClassDB::bind_method(D_METHOD("get_fixed_dt"), &SimWorld::get_fixed_dt);
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "fixed_dt"), "set_fixed_dt", "get_fixed_dt");
+	ClassDB::bind_method(D_METHOD("advance", "elapsed"), &SimWorld::advance);
+	ClassDB::bind_method(D_METHOD("step"), &SimWorld::step);
+	ClassDB::bind_method(D_METHOD("get_time"), &SimWorld::get_time);
+	ClassDB::bind_method(D_METHOD("get_step_count"), &SimWorld::get_step_count);
+	ClassDB::bind_method(D_METHOD("get_interpolation_alpha"), &SimWorld::get_interpolation_alpha);
+
+	ClassDB::bind_method(D_METHOD("set_origin", "x", "y", "z"), &SimWorld::set_origin);
+	ClassDB::bind_method(D_METHOD("get_origin"), &SimWorld::get_origin);
+
+	ClassDB::bind_method(D_METHOD("set_ocean_min_wavelength", "metres"), &SimWorld::set_ocean_min_wavelength);
+	ClassDB::bind_method(D_METHOD("set_ocean_depth", "metres"), &SimWorld::set_ocean_depth);
+	ClassDB::bind_method(D_METHOD("add_ocean_cascade", "params", "map_size"), &SimWorld::add_ocean_cascade);
+	ClassDB::bind_method(D_METHOD("get_ocean_height", "x", "z"), &SimWorld::get_ocean_height);
+
+	ClassDB::bind_static_method("SimWorld", D_METHOD("make_ship_hull", "length", "beam", "depth"), &SimWorld::make_ship_hull);
+	ClassDB::bind_static_method("SimWorld", D_METHOD("make_box_hull", "length", "beam", "depth"), &SimWorld::make_box_hull);
+	ClassDB::bind_static_method("SimWorld", D_METHOD("get_displaced_volume", "vertices", "indices", "draft"), &SimWorld::get_displaced_volume);
+	ClassDB::bind_method(D_METHOD("add_hull_body", "vertices", "indices", "mass", "centre_of_mass", "gyration", "position", "yaw"), &SimWorld::add_hull_body);
+	ClassDB::bind_method(D_METHOD("get_body_transform", "id"), &SimWorld::get_body_transform);
+	ClassDB::bind_method(D_METHOD("get_body_state", "id"), &SimWorld::get_body_state);
+	ClassDB::bind_method(D_METHOD("get_body_waterline", "id"), &SimWorld::get_body_waterline);
+}
+
+void SimWorld::set_fixed_dt(double dt) {
+	ERR_FAIL_COND_MSG(dt <= 0.0, "fixed_dt must be positive.");
+	world.set_fixed_dt(dt);
+}
+
+double SimWorld::get_fixed_dt() const {
+	return world.fixed_dt();
+}
+
+int SimWorld::advance(double elapsed) {
+	return world.advance(elapsed);
+}
+
+void SimWorld::step() {
+	world.step();
+}
+
+double SimWorld::get_time() const {
+	return world.time();
+}
+
+int64_t SimWorld::get_step_count() const {
+	return world.step_count();
+}
+
+double SimWorld::get_interpolation_alpha() const {
+	return world.interpolation_alpha();
+}
+
+void SimWorld::set_origin(double x, double y, double z) {
+	world.origin = { x, y, z };
+}
+
+PackedFloat64Array SimWorld::get_origin() const {
+	PackedFloat64Array o;
+	o.push_back(world.origin.x);
+	o.push_back(world.origin.y);
+	o.push_back(world.origin.z);
+	return o;
+}
+
+void SimWorld::set_ocean_min_wavelength(double metres) {
+	ERR_FAIL_COND_MSG(metres <= 0.0, "min_wavelength must be positive.");
+	ocean_settings.min_wavelength = metres;
+}
+
+void SimWorld::set_ocean_depth(double metres) {
+	ocean_depth = metres;
+}
+
+int SimWorld::add_ocean_cascade(Object *params, int map_size) {
+	ERR_FAIL_NULL_V(params, -1);
+	marisim::ocean::CascadeParams p;
+	const Vector2 tile = params->get("tile_length");
+	const Vector2i seed = params->get("spectrum_seed");
+	p.tile_length_x = tile.x;
+	p.tile_length_y = tile.y;
+	p.displacement_scale = params->get("displacement_scale");
+	p.wind_speed = params->get("wind_speed");
+	p.wind_direction_deg = params->get("wind_direction");
+	p.fetch_length_km = params->get("fetch_length");
+	p.swell = params->get("swell");
+	p.spread = params->get("spread");
+	p.detail = params->get("detail");
+	p.depth = ocean_depth;
+	p.seed_x = seed.x;
+	p.seed_y = seed.y;
+	p.map_size = map_size;
+	const Variant offset = params->get("time_offset"); // nil if the property doesn't exist
+	world.ocean().set_settings(ocean_settings);
+	const int index = world.add_ocean_cascade(p, offset.get_type() == Variant::NIL ? 0.0 : double(offset));
+	ERR_FAIL_COND_V_MSG(index < 0, -1, "Invalid cascade parameters.");
+	return index;
+}
+
+double SimWorld::get_ocean_height(double x, double z) const {
+	return world.ocean_height(x, z);
+}
+
+Dictionary SimWorld::make_ship_hull(double length, double beam, double depth) {
+	ph::ShipHullShape s;
+	s.length = length;
+	s.beam = beam;
+	s.depth = depth;
+	return hull_to_dictionary(ph::make_ship_hull(s));
+}
+
+Dictionary SimWorld::make_box_hull(double length, double beam, double depth) {
+	return hull_to_dictionary(ph::make_box_hull(length, beam, depth));
+}
+
+double SimWorld::get_displaced_volume(const PackedVector3Array &vertices, const PackedInt32Array &indices, double draft) {
+	const ph::HullMesh h = to_hull(vertices, indices);
+	ERR_FAIL_COND_V_MSG(!valid_hull(h), 0.0, "Invalid hull mesh.");
+	return ph::displaced_volume_at_draft(h, draft);
+}
+
+int SimWorld::add_hull_body(const PackedVector3Array &vertices, const PackedInt32Array &indices, double mass,
+		const Vector3 &centre_of_mass, const Vector3 &gyration, const PackedFloat64Array &position, double yaw) {
+	const ph::HullMesh h = to_hull(vertices, indices);
+	ERR_FAIL_COND_V_MSG(!valid_hull(h), -1, "Invalid hull mesh.");
+	ERR_FAIL_COND_V_MSG(h.volume() <= 0.0, -1, "Hull must be closed with outward (counter-clockwise from outside) winding.");
+	ERR_FAIL_COND_V_MSG(mass <= 0.0 || gyration.x <= 0.0 || gyration.y <= 0.0 || gyration.z <= 0.0, -1, "Mass and radii of gyration must be positive.");
+	ERR_FAIL_COND_V_MSG(position.size() != 3, -1, "position must be [x, y, z].");
+	return world.add_hull_body(h, mass, { centre_of_mass.x, centre_of_mass.y, centre_of_mass.z },
+			{ gyration.x, gyration.y, gyration.z }, { position[0], position[1], position[2] }, yaw);
+}
+
+Transform3D SimWorld::get_body_transform(int id) const {
+	ERR_FAIL_INDEX_V(id, world.body_count(), Transform3D());
+	const ph::HullBody &b = world.body(id);
+	const double a = world.interpolation_alpha();
+	// Interpolate the hull-origin position (double, world) and orientation, then go to render
+	// space by subtracting the floating origin before narrowing to float.
+	auto origin_of = [&](const ph::BodyState &s) {
+		return s.centre_of_mass - s.orientation.to_mat3() * b.centre_of_mass_hull;
+	};
+	const ph::Vec3 p0 = origin_of(b.previous), p1 = origin_of(b.state);
+	const ph::Vec3 p = p0 + (p1 - p0) * a - world.origin;
+	const Quaternion q = to_godot(b.previous.orientation).slerp(to_godot(b.state.orientation), real_t(a));
+	return Transform3D(Basis(q), Vector3(p.x, p.y, p.z));
+}
+
+Dictionary SimWorld::get_body_state(int id) const {
+	Dictionary d;
+	ERR_FAIL_INDEX_V(id, world.body_count(), d);
+	const ph::HullBody &b = world.body(id);
+	const ph::Mat3 r = b.rotation();
+	const ph::Vec3 fwd = r * ph::Vec3{ 0, 0, -1 }, stbd = r * ph::Vec3{ 1, 0, 0 };
+	const ph::Vec3 w = b.angular_velocity();
+	PackedFloat64Array com;
+	com.push_back(b.state.centre_of_mass.x);
+	com.push_back(b.state.centre_of_mass.y);
+	com.push_back(b.state.centre_of_mass.z);
+	d["centre_of_mass"] = com; // world, double
+	d["velocity"] = Vector3(b.state.velocity.x, b.state.velocity.y, b.state.velocity.z);
+	d["angular_velocity"] = Vector3(w.x, w.y, w.z);
+	d["heel_deg"] = std::asin(std::fmax(-1.0, std::fmin(1.0, stbd.y))) * 180.0 / M_PI; // + = starboard up
+	d["trim_deg"] = std::asin(std::fmax(-1.0, std::fmin(1.0, fwd.y))) * 180.0 / M_PI; // + = bow up
+	d["heading_deg"] = std::atan2(-fwd.x, -fwd.z) * 180.0 / M_PI;
+	d["buoyancy"] = Vector3(b.last.hydrostatic_force.x, b.last.hydrostatic_force.y, b.last.hydrostatic_force.z);
+	d["hydro_force"] = Vector3(b.last.force.x, b.last.force.y, b.last.force.z);
+	d["wetted_area"] = b.last.wetted_area;
+	d["mass"] = b.mass;
+	return d;
+}
+
+PackedVector3Array SimWorld::get_body_waterline(int id) const {
+	PackedVector3Array out;
+	ERR_FAIL_INDEX_V(id, world.body_count(), out);
+	for (const ph::WaterlineSegment &s : world.body(id).last.waterline) {
+		const ph::Vec3 a = s.a - world.origin, b = s.b - world.origin;
+		out.push_back(Vector3(a.x, a.y, a.z));
+		out.push_back(Vector3(b.x, b.y, b.z));
+	}
+	return out;
+}
