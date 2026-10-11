@@ -29,7 +29,8 @@ enum MeshQuality { LOW, HIGH }
 			if not value[i].is_connected(&'scale_changed', _update_scales_uniform):
 				value[i].scale_changed.connect(_update_scales_uniform)
 			value[i].spectrum_seed = Vector2i(rng.randi_range(-10000, 10000), rng.randi_range(-10000, 10000))
-			value[i].time = 120.0 + PI*i # We make sure to choose a time offset such that cascades don't interfere!
+			value[i].time_offset = 120.0 + PI*i # We make sure to choose a time offset such that cascades don't interfere!
+			value[i].time = value[i].time_offset
 		parameters = value
 		_setup_wave_generator()
 		_update_scales_uniform()
@@ -59,6 +60,10 @@ var wave_generator : WaveGenerator :
 		wave_generator = value
 		add_child(wave_generator)
 var rng = RandomNumberGenerator.new()
+## Physics-driven wave time (seconds); negative = waves advance with frame time (upstream behaviour).
+var wave_time := -1.0
+## Floating origin: world (x, z) of render-space zero, as doubles.
+var origin_offset := [0.0, 0.0]
 var time := 0.0
 var next_update_time := 0.0
 
@@ -99,19 +104,42 @@ func _setup_wave_generator() -> void:
 	RenderingServer.global_shader_parameter_set(&'displacements', displacement_maps)
 	RenderingServer.global_shader_parameter_set(&'normals', normal_maps)
 
+## Drive the waves from the physics clock: cascade time = time_offset + t (same as the CPU ocean).
+func set_wave_time(t : float) -> void:
+	wave_time = t
+
+## Floating origin: the world (x, z) that render-space zero corresponds to. Waves stay fixed
+## in world space when the origin moves.
+func set_origin_offset(x : float, z : float) -> void:
+	origin_offset = [x, z]
+	_update_scales_uniform()
+
 func _update_scales_uniform() -> void:
 	var map_scales : PackedVector4Array; map_scales.resize(len(parameters))
 	for i in len(parameters):
 		var params := parameters[i]
 		var uv_scale := Vector2.ONE / params.tile_length
 		map_scales[i] = Vector4(uv_scale.x, uv_scale.y, params.displacement_scale, params.normal_scale)
+	# Per-cascade UV offset of the floating origin, wrapped to the tile in double precision so
+	# the float uniform stays small however far the origin is.
+	var map_offsets : PackedVector4Array; map_offsets.resize(len(parameters))
+	for i in len(parameters):
+		var tile := parameters[i].tile_length
+		map_offsets[i] = Vector4(fposmod(origin_offset[0], tile.x) / tile.x, fposmod(origin_offset[1], tile.y) / tile.y, 0.0, 0.0)
 	# No global shader parameter for arrays :(
 	WATER_MAT.set_shader_parameter(&'map_scales', map_scales)
 	SPRAY_MAT.set_shader_parameter(&'map_scales', map_scales)
+	WATER_MAT.set_shader_parameter(&'map_offsets', map_offsets)
+	SPRAY_MAT.set_shader_parameter(&'map_offsets', map_offsets)
 
 func _update_water(delta : float) -> void:
 	if wave_generator == null: _setup_wave_generator()
-	wave_generator.update(delta, parameters)
+	if wave_time >= 0.0:
+		for params in parameters:
+			params.time = params.time_offset + wave_time
+		wave_generator.update(delta, parameters, false)
+	else:
+		wave_generator.update(delta, parameters)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:

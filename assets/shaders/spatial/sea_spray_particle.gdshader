@@ -23,6 +23,7 @@ uniform float lifetime_randomness : hint_range(0.0, 1.0) = 0.25;
 
 group_uniforms cascade_data;
 uniform vec4 map_scales[MAX_CASCADES];               // Scales for displacement/normal maps. Packed: [uv scale, displacement scale, normal scale]
+uniform vec4 map_offsets[MAX_CASCADES];              // Floating-origin UV offset per cascade (xy), already wrapped to [0, 1).
 global uniform uint num_cascades;
 global uniform sampler2DArray displacements;         // Each layer represents one wave cascade.
 global uniform sampler2DArray normals : hint_normal; // Each layer represents one wave cascade.
@@ -80,7 +81,7 @@ void process() {
 			// Read foam and normal information from normal maps.
 			vec3 gradient = vec3(0);
 			for (uint i = 0U; i < num_cascades; ++i)
-				gradient += texture(normals, vec3(START_POS.xz*map_scales[i].xy, float(i))).xyw;
+				gradient += texture(normals, vec3(START_POS.xz*map_scales[i].xy + map_offsets[i].xy, float(i))).xyw;
 			vec3 normal = normalize(vec3(-gradient.x, 1.0, -gradient.y));
 			float foam = gradient.z;
 			float normal_factor = mix(0.25, 1.0, min((normal.y - 0.92) / (0.99 - 0.92), 1.0)); // [0.92..0.99] -> [0.25..1]
@@ -105,7 +106,7 @@ void process() {
 			vec3 displacement = vec3(0);
 			for (uint i = 0U; i < num_cascades; ++i) {
 				vec3 scales = map_scales[i].xyz;
-				displacement += texture(displacements, vec3(START_POS.xz*scales.xy, float(i))).xyz * scales.z;
+				displacement += texture(displacements, vec3(START_POS.xz*scales.xy + map_offsets[i].xy, float(i))).xyz * scales.z;
 			}
 			// We multiply the horizontal displacement by a factor < 1 to prevent jittering that occasionally
 			// occurs from this method.

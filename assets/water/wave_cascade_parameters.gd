@@ -38,6 +38,9 @@ var spectrum_seed := Vector2i.ZERO
 var should_generate_spectrum := true
 
 var time : float
+## Wave time = time_offset + simulation time when the physics clock drives the waves
+## (see Water.set_wave_time); also used by the CPU ocean so both see the same waves.
+var time_offset : float
 var foam_grow_rate : float
 var foam_decay_rate : float
 

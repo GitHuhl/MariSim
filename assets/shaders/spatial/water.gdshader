@@ -16,6 +16,7 @@ uniform float normal_strength : hint_range(0.0, 1.0) = 1.0; // Global normal str
 
 group_uniforms cascade_data;
 uniform vec4 map_scales[MAX_CASCADES];               // Scales for displacement/normal maps. Packed: [uv scale, displacement scale, normal scale]
+uniform vec4 map_offsets[MAX_CASCADES];              // Floating-origin UV offset per cascade (xy), already wrapped to [0, 1).
 global uniform uint num_cascades;
 global uniform sampler2DArray displacements;         // Each layer represents one wave cascade.
 global uniform sampler2DArray normals : hint_normal; // Each layer represents one wave cascade.
@@ -32,7 +33,7 @@ void vertex() {
 	vec3 displacement = vec3(0);
 	for (uint i = 0U; i < num_cascades; ++i) {
 		vec4 scales = map_scales[i];
-		displacement += texture(displacements, vec3(UV*scales.xy, float(i))).xyz * scales.z;
+		displacement += texture(displacements, vec3(UV*scales.xy + map_offsets[i].xy, float(i))).xyz * scales.z;
 	}
 	VERTEX += displacement * distance_factor;
 	wave_height = displacement.y;
@@ -76,7 +77,7 @@ void fragment() {
 	vec3 gradient = vec3(0);
 	for (uint i = 0U; i < num_cascades; ++i) {
 		vec4 scales = map_scales[i];
-		vec3 coords = vec3(UV*scales.xy, float(i));
+		vec3 coords = vec3(UV*scales.xy + map_offsets[i].xy, float(i));
 		float ppm = map_size * min(scales.x, scales.y); // Pixels per meter
 		// Mix between bicubic and bilinear filtering depending on the world space pixels per meter.
 		// This is dependent on the tile size as well as displacement/normal map resolution.

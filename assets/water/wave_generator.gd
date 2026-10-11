@@ -91,7 +91,8 @@ func _update(compute_list : int, cascade_index : int, parameters : Array[WaveCas
 ## Begins updating wave cascades based on the provided parameters. To balance stutter,
 ## the generator will schedule one cascade update per frame. All cascades from the
 ## previous invocation that have not been processed yet will be updated.
-func update(delta : float, parameters : Array[WaveCascadeParameters]) -> void:
+## When advance_time is false, each cascade's `time` is set by the caller (physics clock).
+func update(delta : float, parameters : Array[WaveCascadeParameters], advance_time := true) -> void:
 	assert(parameters.size() != 0)
 	if not context:
 		init_gpu(maxi(2, len(parameters))) # FIXME: This is needed because my RenderContext API sucks...
@@ -104,7 +105,7 @@ func update(delta : float, parameters : Array[WaveCascadeParameters]) -> void:
 	# Update each cascade's parameters that rely on time delta
 	for i in len(parameters):
 		var params := parameters[i]
-		params.time += delta
+		if advance_time: params.time += delta
 		# Note: The constants are used to normalize parameters between 0 and 10.
 		params.foam_grow_rate = delta * params.foam_amount*7.5
 		params.foam_decay_rate = delta * maxf(0.5, 10.0 - params.foam_amount)*1.15
