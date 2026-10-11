@@ -13,7 +13,7 @@ env = SConscript(os.path.join(godot_cpp, "SConstruct"))
 env = env.Clone()
 env.Append(CPPPATH=["src/"])
 env.Append(CXXFLAGS=["-Wall"])
-sources = Glob("src/*.cpp")
+sources = Glob("src/*.cpp") + Glob("src/ocean/*.cpp")
 
 library = env.SharedLibrary(
     "bin/libmarisim{}{}".format(env["suffix"], env["SHLIBSUFFIX"]),

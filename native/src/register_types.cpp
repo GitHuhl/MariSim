@@ -6,6 +6,7 @@
 #include <godot_cpp/godot.hpp>
 
 #include "marisim_native.h"
+#include "ocean_sampler.h"
 
 using namespace godot;
 
@@ -14,6 +15,7 @@ void initialize_marisim_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 	GDREGISTER_CLASS(MariSimNative);
+	GDREGISTER_CLASS(OceanSampler);
 }
 
 void uninitialize_marisim_module(ModuleInitializationLevel p_level) {

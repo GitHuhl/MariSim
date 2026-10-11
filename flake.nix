@@ -49,10 +49,32 @@
         '';
       };
 
-      # Smoke test without a GPU: imports the project, checks the GDExtension
-      # loads, and renders the main scene on lavapipe under Xvfb, writing
-      # frames to $MARISIM_SMOKE_OUT (default ./smoke-out). Fails on any
-      # script/shader/engine error.
+      # Pure C++ unit tests for native/src/ocean (no Godot needed).
+      oceanTests = pkgs.stdenv.mkDerivation {
+        pname = "marisim-ocean-tests";
+        version = "0.1.0";
+        src = lib.fileset.toSource {
+          root = ./native;
+          fileset = lib.fileset.unions [ ./native/src/ocean ./native/tests ];
+        };
+        buildPhase = ''
+          runHook preBuild
+          $CXX -std=c++17 -O2 -fno-exceptions -Wall -Wextra -Werror -Isrc \
+            src/ocean/*.cpp tests/test_ocean.cpp -o test_ocean
+          ./test_ocean | tee test_ocean.log
+          runHook postBuild
+        '';
+        installPhase = ''
+          install -Dm644 test_ocean.log $out/test_ocean.log
+        '';
+      };
+
+      # Smoke test without a GPU, on lavapipe under Xvfb. Imports the project,
+      # checks the GDExtension loads, compares the CPU ocean against the GPU
+      # render texel by texel, and renders the main scene and the buoy scene to
+      # frames in $MARISIM_SMOKE_OUT (default ./smoke-out). Fails on any
+      # script/shader/engine error. If native/bin has no library yet, the
+      # Nix-built one is installed there (a local scons build is never replaced).
       smoke = pkgs.writeShellApplication {
         name = "marisim-smoke";
         runtimeInputs = [ godot pkgs.xvfb-run pkgs.gnugrep pkgs.coreutils ];
@@ -73,12 +95,26 @@
           echo ">> importing $project"
           gd --import 2>&1 | tee "$log"
 
+          lib="$project/native/bin/libmarisim.linux.template_debug.x86_64.so"
+          if [ ! -e "$lib" ]; then
+            echo ">> no local native build; installing the Nix-built library"
+            install -Dm644 ${native}/lib/libmarisim.linux.template_debug.x86_64.so "$lib"
+          fi
+
           echo ">> loading GDExtension"
           godot4 --headless --path "$project" -s res://tests/native_smoke.gd 2>&1 | tee -a "$log"
+
+          echo ">> comparing CPU ocean with GPU render"
+          gd -s res://tests/ocean_gpu_vs_cpu.gd 2>&1 | tee -a "$log"
 
           echo ">> rendering main scene for $frames frames (lavapipe) -> $out"
           gd --resolution 1280x720 --fixed-fps 30 --quit-after "$frames" \
             --write-movie "$out/frame.png" 2>&1 | tee -a "$log"
+
+          echo ">> rendering buoy scene (CPU-sampled heights on GPU water) -> $out/buoys"
+          mkdir -p "$out/buoys"
+          gd --resolution 1280x720 --fixed-fps 30 --quit-after "$frames" \
+            --write-movie "$out/buoys/frame.png" res://tests/ocean_buoys.tscn 2>&1 | tee -a "$log"
 
           # Ignored: the ambient audio loops' WAV playbacks are still referenced
           # when --quit-after exits on the dummy audio driver (exit-time only).
@@ -101,7 +137,10 @@
         program = lib.getExe smoke;
       };
 
-      checks.${system} = { inherit native; };
+      checks.${system} = {
+        inherit native;
+        ocean-tests = oceanTests;
+      };
 
       devShells.${system}.default = pkgs.mkShell {
         packages = [

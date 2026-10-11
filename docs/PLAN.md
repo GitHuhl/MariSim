@@ -9,7 +9,8 @@ Non-negotiable for the author: realistic wakes (Kelvin wake, bow/stern waves, tu
 | Step | State |
 | --- | --- |
 | 1. Repo setup | **Done.** 2Retr0 imported with history; runs on Godot 4.6.3 (nixos-26.05); GDExtension skeleton (`MariSimNative`) builds and loads; Nix flake + headless smoke test. |
-| 2–9 | Not started. |
+| 2. CPU wave sampler | **Done.** `OceanSampler` (C++) reproduces the GPU ocean: 0.04 % RMS / 4 mm max vs. the GPU texture, checked texel by texel on every smoke run; buoys rendered on the GPU water confirm it visually. See *CPU wave sampler* below. |
+| 3–9 | Not started. |
 
 ### Decisions taken
 
@@ -17,13 +18,22 @@ Non-negotiable for the author: realistic wakes (Kelvin wake, bow/stern waves, tu
 - **Engine: Godot 4.6.3** (what `nixos-26.05` ships). godot-cpp `10.0.0-stable` with `api_version` derived from the Godot version in the flake, so they move together on a channel bump.
 - **Godot binary: nixpkgs `godot_4`** (single precision) for now.
 
-### Open decision: double precision vs floating origin
+- **Large worlds: floating origin.** Stock single-precision Godot; the scene is rebased around the player. Physics (C++) keeps absolute world state in `double` and never sees rebased coordinates. Rejected: a double-precision Godot build (from-source rebuild on every channel bump, no binary cache).
 
-Must be settled before step 3 (physics state layout depends on it).
+### CPU wave sampler (step 2)
 
-- *Double-precision build:* nixpkgs supports `godot_4.override { withPrecision = "double"; }` and godot-cpp takes `precision=double`. Costs a from-source Godot build (no binary cache) and every bump rebuilds it.
-- *Floating origin:* stock single-precision Godot; rebase the scene around the player periodically; physics in C++ keeps its own world positions in `double`.
-- Recommendation: floating origin with double-precision world state in the C++ physics. Rendering only ever needs ~10 km of precision around the camera, and physics owns the clock and state anyway.
+`native/src/ocean/` (pure C++, unit-tested by `nix flake check`) and its Godot wrapper `OceanSampler`.
+
+- **Same waves as the render.** `spectrum.cpp` is a line-by-line port of `spectrum_compute.glsl` (same integer hash RNG, Box–Muller, TMA/JONSWAP, Hasselmann spread) fed the same 32-bit push-constant values, and `wave_field.cpp` evolves and packs bins exactly like `spectrum_modulate.glsl`. Conventions that had to be matched: the GPU FFT output is transposed (no second transpose), so texel `(px, py)` uses wave vector `(k_vec.y, k_vec.x)`; the shader samples bilinearly with texel centres at `(i + 0.5) / N`.
+- **Long waves only.** Per cascade, bins with wavelength ≥ `min_wavelength` (default 4 m, 99.7 % of the wave variance for `main.tscn`) are inverse-FFT'd onto a small periodic grid (2× oversampled) every physics step and sampled with Catmull-Rom (0.12 % RMS interpolation error). Cost for the `main.tscn` ocean: ~0.5 ms per step for the whole ocean (all ships share it), ~1 µs per height query.
+- **Height at (x, z).** FFT waves displace horizontally; `height()` solves `rest + D_xz(rest) = (x, z)` by Newton with the analytic gradient of the interpolant, falling back to fixed-point steps where the surface nearly folds. 5 iterations: median residual 1e-13 m, worst 1.4e-5 m.
+- **Floating origin ready.** Inputs are absolute world `double`s; coordinates are wrapped per tile in double before use (exact periodicity verified 88 km out).
+- **Deterministic.** Fixed iteration counts and evaluation order, no `-ffast-math`, double precision throughout; two instances give bit-identical results. Cross-machine bit-exactness additionally needs the same libm, which the Nix-pinned glibc gives on Linux.
+
+Follow-ups (for step 3, when physics owns the clock):
+- Drive cascade wave times from the physics clock (`time_offset_i + t_physics`) and feed the same times to the GPU, instead of the GPU's frame-delta accumulation in `water.gd`.
+- Floating-origin rebase must offset the water shader's `UV = VERTEX.xz` (per cascade, wrapped mod tile length on the CPU in double) so waves don't jump on rebase.
+- Physics should ignore cascades whose `displacement_scale` is 0 (it does) and the shader's 150 m visual displacement fade (it does: rendering only).
 
 ## Changes to upstream
 
@@ -31,6 +41,8 @@ Changes made to the imported GodotOceanWaves code (anything not listed is unmodi
 
 - `assets/water/wave_generator.gd`: `spectrum_modulate` gets its own uniform set built against its own shader. Upstream reused the set built for `spectrum_compute` (image `writeonly`) in a shader where it is `readonly`; Godot 4.4+ validates this and refused every dispatch.
 - `assets/water/clipmap_{high,low}.obj.import`: `generate_lods=false`, `generate_shadow_mesh=false`. Godot 4.4+ added automatic mesh LOD to the OBJ importer (on by default), which would decimate the flat clipmap grid at distance and flatten displaced waves toward the horizon.
+- `assets/shaders/compute/fft_compute.glsl`: threads past `map_size` no longer `return` before the `barrier()` calls (undefined behaviour). With map sizes below 1024 (128/256/512 in the UI) the FFT produced all zeros on Mesa lavapipe; other drivers may be affected too.
+- `assets/water/wave_generator.gd`: displacement texture gets `TEXTURE_USAGE_CAN_COPY_FROM_BIT` so it can be read back (GPU-vs-CPU test, later the local wake sim).
 - `project.godot`: renamed to MariSim, feature tag 4.6; other `.import` / `.uid` changes are Godot's own 4.3 → 4.6 migration.
 - `README.md` moved to `docs/upstream/GodotOceanWaves-README.md`.
 
