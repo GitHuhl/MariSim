@@ -1,0 +1,24 @@
+#!/usr/bin/env python
+# Build from the Nix dev shell (`nix develop`), which provides the toolchain and
+# sets GODOT_CPP_PATH / GODOT_API_VERSION. Output: native/bin/libmarisim.<platform>.<target>.<arch>.so
+import os
+
+godot_cpp = ARGUMENTS.pop("godot_cpp", os.environ.get("GODOT_CPP_PATH", ".godot-cpp"))
+if "api_version" not in ARGUMENTS and "GODOT_API_VERSION" in os.environ:
+    ARGUMENTS["api_version"] = os.environ["GODOT_API_VERSION"]
+
+env = SConscript(os.path.join(godot_cpp, "SConstruct"))
+
+# Clone so our warning flags don't leak into the godot-cpp library build.
+env = env.Clone()
+env.Append(CPPPATH=["src/"])
+env.Append(CXXFLAGS=["-Wall"])
+sources = Glob("src/*.cpp")
+
+library = env.SharedLibrary(
+    "bin/libmarisim{}{}".format(env["suffix"], env["SHLIBSUFFIX"]),
+    source=sources,
+)
+
+env.NoCache(library)
+Default(library)

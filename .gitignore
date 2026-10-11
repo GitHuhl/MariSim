@@ -16,3 +16,17 @@ data_*/
 mono_crash.*.json
 
 build/
+# MariSim: native (GDExtension) build outputs
+native/.godot-cpp/
+native/bin/
+native/src/**/*.os
+native/src/**/*.o
+.sconsign*.dblite
+compile_commands.json
+.cache/
+
+# Nix
+result
+result-*
+.direnv/
+smoke-out/
