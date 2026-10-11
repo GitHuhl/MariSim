@@ -2,6 +2,7 @@
 
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/error_macros.hpp>
+#include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/variant/basis.hpp>
 #include <godot_cpp/variant/quaternion.hpp>
 #include <godot_cpp/variant/vector2.hpp>
@@ -88,6 +89,9 @@ void SimWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_body_transform", "id"), &SimWorld::get_body_transform);
 	ClassDB::bind_method(D_METHOD("get_body_state", "id"), &SimWorld::get_body_state);
 	ClassDB::bind_method(D_METHOD("get_body_waterline", "id"), &SimWorld::get_body_waterline);
+	ClassDB::bind_method(D_METHOD("set_body_external_force", "id", "force", "point"), &SimWorld::set_body_external_force);
+	ClassDB::bind_method(D_METHOD("get_body_wake_arrays", "id"), &SimWorld::get_body_wake_arrays);
+	ClassDB::bind_method(D_METHOD("set_body_wake", "id", "start_width", "spread", "max_age"), &SimWorld::set_body_wake);
 }
 
 void SimWorld::set_fixed_dt(double dt) {
@@ -246,4 +250,57 @@ PackedVector3Array SimWorld::get_body_waterline(int id) const {
 		out.push_back(Vector3(b.x, b.y, b.z));
 	}
 	return out;
+}
+
+void SimWorld::set_body_external_force(int id, const Vector3 &force, const Vector3 &point) {
+	ERR_FAIL_INDEX(id, world.body_count());
+	ph::HullBody &b = world.body(id);
+	b.external_force_hull = { force.x, force.y, force.z };
+	b.external_point_hull = { point.x, point.y, point.z };
+}
+
+void SimWorld::set_body_wake(int id, double start_width, double spread, double max_age) {
+	ERR_FAIL_INDEX(id, world.body_count());
+	ERR_FAIL_COND_MSG(start_width <= 0.0 || spread < 0.0 || max_age <= 0.0, "Invalid wake settings.");
+	ph::WakeSettings &w = world.body(id).wake.settings;
+	w.start_width = start_width;
+	w.spread = spread;
+	w.max_age = max_age;
+}
+
+Array SimWorld::get_body_wake_arrays(int id) const {
+	Array arrays;
+	ERR_FAIL_INDEX_V(id, world.body_count(), arrays);
+	const ph::HullBody &b = world.body(id);
+	const ph::Vec3 stern = b.hull_origin() + b.rotation() * b.wake.settings.stern_point_hull;
+	const double speed = std::hypot(b.state.velocity.x, b.state.velocity.z);
+	const double intensity = std::fmin(1.0, speed / b.wake.settings.full_intensity_speed);
+	ph::WakeMesh m;
+	b.wake.build_mesh(world.time(), stern.x, stern.z, intensity, world.origin, m);
+	if (m.indices.empty()) {
+		return arrays;
+	}
+	PackedVector3Array v;
+	PackedVector2Array uv, uv2;
+	PackedInt32Array idx;
+	const int64_t n = int64_t(m.positions.size());
+	v.resize(n);
+	uv.resize(n);
+	uv2.resize(n);
+	for (int64_t i = 0; i < n; ++i) {
+		v.set(i, Vector3(m.positions[i].x, m.positions[i].y, m.positions[i].z));
+		uv.set(i, Vector2(m.age[i], m.intensity[i]));
+		// Along-track distance wrapped to keep float precision for long voyages.
+		uv2.set(i, Vector2(m.across[i], std::fmod(m.along[i], 8192.0)));
+	}
+	idx.resize(int64_t(m.indices.size()));
+	for (size_t i = 0; i < m.indices.size(); ++i) {
+		idx.set(int64_t(i), m.indices[i]);
+	}
+	arrays.resize(Mesh::ARRAY_MAX);
+	arrays[Mesh::ARRAY_VERTEX] = v;
+	arrays[Mesh::ARRAY_TEX_UV] = uv;
+	arrays[Mesh::ARRAY_TEX_UV2] = uv2;
+	arrays[Mesh::ARRAY_INDEX] = idx;
+	return arrays;
 }

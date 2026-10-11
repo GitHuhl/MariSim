@@ -10,6 +10,7 @@
 #include "../ocean/wave_field.h"
 #include "hull.h"
 #include "hydro.h"
+#include "wake.h"
 
 #include <cstdint>
 #include <vector>
@@ -30,6 +31,13 @@ struct HullBody {
 	Mat3 inertia_hull; // about the centre of mass, hull axes
 	Mat3 inverse_inertia_hull;
 	HydroParams hydro;
+
+	// Constant force applied every step (hull frame) at a hull-frame point, e.g. a test
+	// thruster or a tow line until propulsion and mooring exist.
+	Vec3 external_force_hull;
+	Vec3 external_point_hull;
+
+	WakeTrail wake;
 
 	BodyState state;
 	BodyState previous; // state one step earlier, for render interpolation

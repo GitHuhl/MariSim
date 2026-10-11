@@ -3,6 +3,7 @@
 #include "physics/world.h"
 
 #include <godot_cpp/classes/ref_counted.hpp>
+#include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_float64_array.hpp>
 #include <godot_cpp/variant/packed_int32_array.hpp>
@@ -60,6 +61,14 @@ public:
 	godot::Transform3D get_body_transform(int id) const; // render space, interpolated
 	godot::Dictionary get_body_state(int id) const;
 	godot::PackedVector3Array get_body_waterline(int id) const; // render space, segment pairs
+	// Constant force (hull frame, N) applied at a hull-frame point every step; zero to remove.
+	void set_body_external_force(int id, const godot::Vector3 &force, const godot::Vector3 &point);
+	// Far wake ribbon as Mesh arrays (ARRAY_VERTEX in render space at y = 0, ARRAY_TEX_UV =
+	// (age s, intensity 0..1), ARRAY_TEX_UV2 = (across -1..1, along-track m), ARRAY_INDEX), or an
+	// empty Array if there is no ribbon yet.
+	godot::Array get_body_wake_arrays(int id) const;
+	// Wake tuning: start width (m), spread (m per sqrt(s)), max age (s).
+	void set_body_wake(int id, double start_width, double spread, double max_age);
 
 private:
 	marisim::physics::World world;

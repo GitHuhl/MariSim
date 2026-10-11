@@ -55,6 +55,10 @@ int World::add_hull_body(const HullMesh &hull, double mass, const Vec3 &com, con
 	hull.bounds(lo, hi);
 	b.hull_length = std::max(hi.z - lo.z, 1e-3);
 	b.hull_area = std::max(hull.surface_area(), 1e-6);
+	const double beam = std::max(hi.x - lo.x, 1e-3);
+	b.wake.settings.stern_point_hull = { 0.5 * (lo.x + hi.x), lo.y, hi.z };
+	b.wake.settings.start_width = 0.7 * beam;
+	b.wake.settings.spread = 0.3 * beam;
 
 	b.state.orientation = Quat::from_axis_angle({ 0, 1, 0 }, yaw);
 	b.state.centre_of_mass = position + b.state.orientation.to_mat3() * com;
@@ -101,7 +105,12 @@ void World::step() {
 		compute_hydro_forces(b.hull, k, water, b.hydro, dt, b.workspace, b.last);
 
 		const Vec3 gravity{ 0.0, -b.hydro.gravity * b.mass, 0.0 };
-		integrate(b, b.last.force + gravity, b.last.torque);
+		const Vec3 f_ext = k.rotation * b.external_force_hull;
+		const Vec3 r_ext = k.rotation * (b.external_point_hull - b.centre_of_mass_hull);
+		integrate(b, b.last.force + gravity + f_ext, b.last.torque + cross(r_ext, f_ext));
+
+		const Vec3 stern = b.hull_origin() + b.rotation() * b.wake.settings.stern_point_hull;
+		b.wake.record(time() + dt, stern.x, stern.z, std::hypot(b.state.velocity.x, b.state.velocity.z));
 	}
 	++steps;
 }

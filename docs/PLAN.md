@@ -11,7 +11,8 @@ Non-negotiable for the author: realistic wakes (Kelvin wake, bow/stern waves, tu
 | 1. Repo setup | **Done.** 2Retr0 imported with history; runs on Godot 4.6.3 (nixos-26.05); GDExtension skeleton (`MariSimNative`) builds and loads; Nix flake + headless smoke test. |
 | 2. CPU wave sampler | **Done.** `OceanSampler` (C++) reproduces the GPU ocean: 0.04 % RMS / 4 mm max vs. the GPU texture, checked texel by texel on every smoke run; buoys rendered on the GPU water confirm it visually. See *CPU wave sampler* below. |
 | 3. Triangle-buoyancy hull | **Done.** `SimWorld` (C++): fixed-step physics that owns the clock, Kerner-style triangle hull forces, floating origin end to end. Matches closed-form hydrostatics (see *Hull physics* below); a 60 m ship floats in the scene's Hs ≈ 6 m sea 7700 km from the origin. |
-| 4–9 | Not started. |
+| 4. Ribbon wake + slick | **Done.** Wake ribbons recorded by physics, drawn into a wake mask the water shader reads: foam that ages into lace, glassy slick (short-wave normals, whitecaps and roughness suppressed), turquoise bubbles. Mask checked numerically against the ribbon model in the smoke test. See *Wake* below. |
+| 5–9 | Not started. Vessel modding is designed in [`MODDING.md`](MODDING.md). |
 
 ### Decisions taken
 
@@ -46,6 +47,13 @@ Verified (unit tests): buoyancy and its moment vs. voxel integration of a heeled
 
 Visual / integration (`tests/hull_float.tscn`, in the smoke test): ship and buoys sit in the rendered waves 7700 km from the origin; a control run without the shader origin offset visibly fails (hull in the air, buoys off the surface).
 
+### Wake (step 4)
+
+- **Recording (C++, `physics/wake.*`).** Each body keeps a ribbon of stern positions (every 2 m or 0.5 s while moving; nothing while at rest) with emission time, along-track distance and intensity (speed / 6 m/s until propellers exist). Width `w0 + spread * sqrt(age)` (defaults 0.7 B and 0.3 B per √s), samples expire after 240 s. Deterministic, recorded in the physics step, so distant ships keep wakes for free. `SimWorld.get_body_wake_arrays()` returns the strip in render space.
+- **Mask (`assets/wake/`).** `WakeRenderer` draws all ribbons top-down (orthographic SubViewport, 2048 px over 2 km, snapped to texels around the camera, linear HDR target, own black environment so scene fog/tonemapping can't leak in) with additive blending: R foam density (e-folding 40 s, centred), G slick (150 s, full width, floor 0.4 even when slow), B bubbles (18 s). The same mask is where step 6's turbulence channel will go.
+- **Water shader.** Slick damps cascades by tile length (< 20 m fully, > 80 m untouched), cuts Jacobian whitecap foam, and lowers roughness; the custom `light()` now uses a per-fragment `surface_roughness` so the slick actually reads as glassy. Foam density is thresholded against world-anchored noise, so wake foam breaks into lace and disappears as it ages. Bubbles tint toward turquoise.
+- Limits: mask resolution is 1 m/texel (lace detail comes from the shader noise, so it stays sharp); foam doesn't yet move with wave orbital motion beyond following the surface; intensity is speed-based until propulsion exists.
+
 Known gaps, by the step that should take them:
 - Added mass is not modelled (heave/roll periods are the dry-mass ones; real ships are 10–30 % slower). Add with step 9 (MMG uses it too).
 - Water is treated as at rest: wave orbital velocities don't enter the drag terms yet (needs ∂D/∂t from the ocean; one more FFT layer).
@@ -61,6 +69,7 @@ Changes made to the imported GodotOceanWaves code (anything not listed is unmodi
 - `assets/shaders/compute/fft_compute.glsl`: threads past `map_size` no longer `return` before the `barrier()` calls (undefined behaviour). With map sizes below 1024 (128/256/512 in the UI) the FFT produced all zeros on Mesa lavapipe; other drivers may be affected too.
 - `assets/water/wave_generator.gd`: displacement texture gets `TEXTURE_USAGE_CAN_COPY_FROM_BIT` so it can be read back (GPU-vs-CPU test, later the local wake sim).
 - Physics clock and floating origin: `wave_cascade_parameters.gd` gains `time_offset`; `water.gd` gains `set_wave_time()` (cascade time = `time_offset` + physics time) and `set_origin_offset()` (per-cascade `map_offsets` uniform); `wave_generator.gd`'s `update()` takes `advance_time`; `water.gdshader` and `sea_spray_particle.gdshader` add `map_offsets[i]` to their texture coordinates. Without these calls everything behaves as upstream.
+- Wake (step 4): `water.gdshader` gains a `wake` uniform group (mask, rect, lace noise, bubble colour, slick strength/roughness), composes wake foam/slick/bubbles, damps short cascades under the slick, and its `light()` uses the new `surface_roughness` varying instead of the material-wide `roughness`. With no mask set it renders exactly as before.
 - `project.godot`: renamed to MariSim, feature tag 4.6; other `.import` / `.uid` changes are Godot's own 4.3 → 4.6 migration.
 - `README.md` moved to `docs/upstream/GodotOceanWaves-README.md`.
 

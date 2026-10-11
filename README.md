@@ -21,7 +21,7 @@ Other entry points:
 | --- | --- |
 | `nix-build -A native` | Pure, sandboxed build of the GDExtension |
 | `nix-build -A nativeTests` | C++ unit tests (`native/tests/`); the build fails if a test fails |
-| `marisim-smoke` (in `nix-shell`) | On software Vulkan (lavapipe) under Xvfb, no GPU needed: imports the project, checks the GDExtension loads, compares the CPU ocean with the GPU render texel by texel, renders the main scene, the buoy scene (`tests/ocean_buoys.tscn`) and a ship floating 7700 km from the origin (`tests/hull_float.tscn`, asserts it floats) to `smoke-out/`, and fails on any script/shader/engine error. |
+| `marisim-smoke` (in `nix-shell`) | On software Vulkan (lavapipe) under Xvfb, no GPU needed: imports the project, checks the GDExtension loads, compares the CPU ocean with the GPU render texel by texel, renders the main scene, the buoy scene (`tests/ocean_buoys.tscn`) and a ship floating 7700 km from the origin (`tests/hull_float.tscn`, asserts it floats) and its wake (`tests/wake.tscn`, checks the wake mask against the model) to `smoke-out/`, and fails on any script/shader/engine error. |
 
 The same targets exist as a flake for those who use flakes (`nix develop`, `nix flake check`,
 `nix run .#smoke`); `flake.nix`, `shell.nix` and `default.nix` all build from `nix/project.nix`.
@@ -36,7 +36,9 @@ Pinned versions live in `flake.lock` (read by `nix/pins.nix` for plain Nix too):
 | `assets/`, `main.*`, `addons/imgui-godot/` | Ocean renderer imported from GodotOceanWaves (see below) |
 | `native/` | C++ GDExtension (`SConstruct`, `src/`, `marisim.gdextension`); `src/ocean/` (CPU ocean) and `src/physics/` (hull physics) are Godot-free, `tests/` holds their unit tests |
 | `tests/` | Godot test scripts and scenes used by the smoke test |
-| `docs/` | Design plan; upstream README kept for reference |
+| `assets/wake/`, `assets/sim/` | Wake mask renderer and ribbon shader; small helpers for the simulation |
+| `nix/` | Build definitions (`project.nix`) and the pinned sources for plain Nix (`pins.nix`) |
+| `docs/` | Design plan, vessel modding design (`MODDING.md`); upstream README kept for reference |
 
 ## Attribution
 

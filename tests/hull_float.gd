@@ -50,7 +50,7 @@ func _ready() -> void:
 	ship_id = sim.add_hull_body(hull.vertices, hull.indices, mass, Vector3(0, KG, 1.0),
 			Vector3(0.25 * LENGTH, 0.26 * LENGTH, 0.38 * BEAM), position, yaw)
 	ship = MeshInstance3D.new()
-	ship.mesh = _hull_mesh(hull.vertices, hull.indices)
+	ship.mesh = HullVisual.build(hull.vertices, hull.indices)
 	add_child(ship)
 
 	var ball := SphereMesh.new()
@@ -102,18 +102,3 @@ func _finish() -> void:
 	if not ok:
 		push_error("hull_float: ship did not float correctly")
 	get_tree().quit(0 if ok else 1)
-
-# Physics hulls wind counter-clockwise seen from outside; Godot's front faces are clockwise.
-func _hull_mesh(vertices: PackedVector3Array, indices: PackedInt32Array) -> Mesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for t in range(0, indices.size(), 3):
-		st.add_vertex(vertices[indices[t]])
-		st.add_vertex(vertices[indices[t + 2]])
-		st.add_vertex(vertices[indices[t + 1]])
-	st.generate_normals()
-	var paint := StandardMaterial3D.new()
-	paint.albedo_color = Color(0.55, 0.12, 0.1)
-	paint.roughness = 0.6
-	st.set_material(paint)
-	return st.commit()

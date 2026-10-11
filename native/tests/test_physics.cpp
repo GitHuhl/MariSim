@@ -2,6 +2,7 @@
 // architecture results. Built and run by `nix flake check`.
 #include "physics/hull.h"
 #include "physics/hydro.h"
+#include "physics/wake.h"
 #include "physics/world.h"
 
 #include <algorithm>
@@ -286,6 +287,95 @@ void test_advance_clock() {
 	check(w.time() == 200.0 * w.fixed_dt(), "time is step_count * dt exactly", w.time(), 200.0 * w.fixed_dt());
 }
 
+void test_wake_trail() {
+	WakeTrail w;
+	w.settings.start_width = 8.0;
+	w.settings.spread = 3.0;
+	const double dt = 1.0 / 120.0, speed = 5.0;
+	double t = 0.0, z = 0.0;
+	for (int i = 0; i < 120 * 100; ++i) { // 100 s at 5 m/s heading -Z
+		t += dt;
+		z -= speed * dt;
+		w.record(t, 1000.0, z, speed);
+	}
+	const auto &s = w.get_samples();
+	const double mean_spacing = (s.back().along - s.front().along) / (s.size() - 1);
+	check(std::abs(mean_spacing - 2.0) < 0.05, "wake samples every ~2 m along the track (m)", mean_spacing, 2.0);
+	check(std::abs(s.back().along - 500.0) < 2.5, "wake along-track length = distance sailed (m)", s.back().along, 500.0);
+	check(std::abs(w.width_at(100.0) - (8.0 + 3.0 * 10.0)) < 1e-12, "wake width = w0 + spread * sqrt(age)", w.width_at(100.0), 38.0);
+
+	// Stop: one more sample may close the gap to the stop point, then the trail stops growing.
+	for (int i = 0; i < 120 * 2; ++i) {
+		t += dt;
+		w.record(t, 1000.0, z, 0.0);
+	}
+	const size_t before = s.size();
+	for (int i = 0; i < 120 * 10; ++i) { // at rest for 10 s
+		t += dt;
+		w.record(t, 1000.0, z, 0.0);
+	}
+	check(w.get_samples().size() == before, "ship at rest emits no wake samples", double(w.get_samples().size()), double(before));
+	check(std::abs(w.get_samples().back().z - z) < 1e-9, "trail ends at the stop point", std::abs(w.get_samples().back().z - z), 1e-9);
+
+	for (int i = 0; i < 120 * 200; ++i) { // sail on, 300 s total: oldest samples expire
+		t += dt;
+		z -= speed * dt;
+		w.record(t, 1000.0, z, speed);
+	}
+	const double oldest = t - w.get_samples().front().time;
+	check(oldest <= w.settings.max_age, "wake samples older than max_age are dropped (s)", oldest, w.settings.max_age);
+
+	// Mesh far from the origin: small render-space coordinates, correct width and topology.
+	const Vec3 origin{ 1e6, 0.0, -7e6 };
+	WakeTrail far;
+	far.settings = w.settings;
+	double tf = 0.0;
+	for (int i = 0; i < 120 * 30; ++i) {
+		tf += dt;
+		far.record(tf, origin.x + 3.0, origin.z - speed * tf, speed);
+	}
+	WakeMesh m;
+	far.build_mesh(tf, origin.x + 3.0, origin.z - speed * tf - 1.0, 1.0, origin, m);
+	const size_t n = far.get_samples().size() + 1;
+	bool ok = m.positions.size() == 2 * n && m.indices.size() == 6 * (n - 1);
+	double worst = 0.0;
+	for (size_t i = 0; i + 1 < m.positions.size(); i += 2) {
+		const Vec3 l = m.positions[i], r = m.positions[i + 1];
+		worst = std::max(worst, std::abs(length(r - l) - far.width_at(m.age[i])));
+		worst = std::max(worst, std::abs(0.5 * (l.x + r.x) - 3.0)); // centred on the track
+		ok = ok && r.x > l.x; // heading -Z: starboard (+1) is +X
+	}
+	check(ok, "wake mesh topology and side order");
+	check(worst < 1e-6, "wake mesh width and centring, 7000 km from the origin (m)", worst, 1e-6);
+}
+
+void test_thrust_and_wake_in_world() {
+	auto run = [](double thrust) {
+		World w;
+		const HullMesh hull = make_ship_hull(ShipHullShape());
+		const double mass = RHO * displaced_volume_at_draft(hull, 3.5);
+		w.add_hull_body(hull, mass, { 0, 4.5, 1.0 }, { 15, 15.6, 4.56 }, { 0, -3.5, 0 }, 0.0);
+		w.body(0).external_force_hull = { 0, 0, -thrust }; // push toward the bow
+		w.body(0).external_point_hull = { 0, 2.0, 25.0 };
+		for (int i = 0; i < 120 * 90; ++i) {
+			w.step();
+		}
+		return w;
+	};
+	for (double thrust : { 2e5, 5e5, 1e6 }) {
+		World w = run(thrust);
+		std::printf("INFO thrust %.0f kN -> speed after 90 s %.2f m/s, %zu wake samples\n", thrust / 1e3,
+				length(w.body(0).state.velocity), w.body(0).wake.get_samples().size());
+	}
+	World a = run(5e5), b = run(5e5);
+	const auto &sa = a.body(0).wake.get_samples(), &sb = b.body(0).wake.get_samples();
+	bool same = sa.size() == sb.size();
+	for (size_t i = 0; same && i < sa.size(); ++i) {
+		same = sa[i].x == sb[i].x && sa[i].z == sb[i].z && sa[i].time == sb[i].time;
+	}
+	check(same && sa.size() > 10, "wake recorded by physics is bit-identical between runs");
+}
+
 } // namespace
 
 int main() {
@@ -296,6 +386,8 @@ int main() {
 	test_roll();
 	test_damping();
 	test_advance_clock();
+	test_wake_trail();
+	test_thrust_and_wake_in_world();
 	test_waves_determinism_and_translation();
 	std::printf("%s (%d failure%s)\n", failures ? "FAILED" : "OK", failures, failures == 1 ? "" : "s");
 	return failures ? EXIT_FAILURE : EXIT_SUCCESS;

@@ -60,7 +60,8 @@ let
   # Smoke test without a GPU, on lavapipe under Xvfb. Imports the project,
   # checks the GDExtension loads, compares the CPU ocean against the GPU
   # render texel by texel, and renders the main scene, the buoy scene and
-  # the floating-hull scene (which asserts the ship floats) to frames in
+  # the floating-hull scene (which asserts the ship floats) and the wake scene
+  # (which checks the wake mask against the ribbon model) to frames in
   # $MARISIM_SMOKE_OUT (default ./smoke-out). Fails on any
   # script/shader/engine error. If native/bin has no library yet, the
   # Nix-built one is installed there (a local scons build is never replaced).
@@ -115,6 +116,11 @@ let
       mkdir -p "$out/hull"
       gd --resolution 1280x720 --fixed-fps 30 --quit-after 1000 \
         --write-movie "$out/hull/frame.png" res://tests/hull_float.tscn 2>&1 | tee -a "$log"
+
+      echo ">> wake scene: ribbon + slick, mask checked against the model -> $out/wake"
+      mkdir -p "$out/wake"
+      gd --resolution 1280x720 --fixed-fps 30 --quit-after 1000 \
+        --write-movie "$out/wake/frame.png" res://tests/wake.tscn 2>&1 | tee -a "$log"
 
       # Ignored: the ambient audio loops' WAV playbacks are still referenced
       # when --quit-after exits on the dummy audio driver (exit-time only).
