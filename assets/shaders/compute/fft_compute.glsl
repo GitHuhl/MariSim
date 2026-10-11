@@ -41,11 +41,15 @@ void main() {
 	const uint col = id.x;
 	const uint spectrum = gl_GlobalInvocationID.z; // The spectrum in the buffer to perform FFT on.
 	
-	if (gl_LocalInvocationID.x >= map_size) return;
+	// Threads past map_size must still reach every barrier(): returning early is undefined
+	// behaviour (barriers need uniform control flow) and breaks map sizes below MAX_MAP_SIZE
+	// on some drivers (e.g. Mesa lavapipe yields an all-zero FFT).
+	const bool in_row = gl_LocalInvocationID.x < map_size;
 
-	ROW_SHARED(col, 0) = DATA_IN(id, spectrum);
+	if (in_row) ROW_SHARED(col, 0) = DATA_IN(id, spectrum);
 	for (uint stage = 0U; stage < num_stages; ++stage) {
 		barrier();
+		if (!in_row) continue;
 		uvec2 buf_idx = uvec2(stage % 2, (stage + 1) % 2); // x=read index, y=write index
 		vec4 butterfly_data = BUTTERFLY(col, stage);
 
@@ -56,5 +60,5 @@ void main() {
 		vec2 lower = ROW_SHARED(read_indices[1], buf_idx[0]);
 		ROW_SHARED(col, buf_idx[1]) = upper + mul_complex(lower, twiddle_factor);
 	}
-	DATA_OUT(id, spectrum) = ROW_SHARED(col, num_stages % 2);
+	if (in_row) DATA_OUT(id, spectrum) = ROW_SHARED(col, num_stages % 2);
 }
