@@ -6,23 +6,27 @@ in C++ via GDExtension. See [`docs/PLAN.md`](docs/PLAN.md) for the full design a
 
 ## Building (Nix only)
 
-Everything is built through the flake; no host toolchain is assumed.
+Everything is built through Nix; no host toolchain is assumed. Plain Nix (no flakes needed):
 
 ```sh
-nix develop                      # Godot 4.6.x, scons, godot-cpp, clangd, Vulkan tools
+nix-shell                        # Godot 4.6.x, scons, godot-cpp, clangd, gdb, Vulkan tools
 (cd native && scons)             # builds native/bin/libmarisim.linux.template_debug.x86_64.so
 godot4 -e                        # open the editor (or `godot4` to run)
+marisim-smoke                    # GPU-free smoke test (see below)
 ```
 
 Other entry points:
 
 | Command | What it does |
 | --- | --- |
-| `nix build .#native` | Pure, sandboxed build of the GDExtension |
-| `nix flake check` | Runs the pure build (catches compile errors) and the C++ unit tests (`native/tests/`) |
-| `nix run .#smoke` / `marisim-smoke` | On software Vulkan (lavapipe) under Xvfb, no GPU needed: imports the project, checks the GDExtension loads, compares the CPU ocean with the GPU render texel by texel, renders the main scene, the buoy scene (`tests/ocean_buoys.tscn`) and a ship floating 7700 km from the origin (`tests/hull_float.tscn`, asserts it floats) to `smoke-out/`, and fails on any script/shader/engine error. |
+| `nix-build -A native` | Pure, sandboxed build of the GDExtension |
+| `nix-build -A nativeTests` | C++ unit tests (`native/tests/`); the build fails if a test fails |
+| `marisim-smoke` (in `nix-shell`) | On software Vulkan (lavapipe) under Xvfb, no GPU needed: imports the project, checks the GDExtension loads, compares the CPU ocean with the GPU render texel by texel, renders the main scene, the buoy scene (`tests/ocean_buoys.tscn`) and a ship floating 7700 km from the origin (`tests/hull_float.tscn`, asserts it floats) to `smoke-out/`, and fails on any script/shader/engine error. |
 
-Pinned versions live in `flake.lock`: nixpkgs `nixos-26.05` (Godot 4.6.3) and godot-cpp
+The same targets exist as a flake for those who use flakes (`nix develop`, `nix flake check`,
+`nix run .#smoke`); `flake.nix`, `shell.nix` and `default.nix` all build from `nix/project.nix`.
+
+Pinned versions live in `flake.lock` (read by `nix/pins.nix` for plain Nix too): nixpkgs `nixos-26.05` (Godot 4.6.3) and godot-cpp
 `10.0.0-stable` built with `api_version` matching the Godot minor version.
 
 ## Layout

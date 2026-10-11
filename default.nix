@@ -1,0 +1,9 @@
+# Plain-Nix entry point (no flakes needed):
+#   nix-build -A native        GDExtension (pure build)
+#   nix-build -A nativeTests   C++ unit tests (build fails if a test fails)
+#   nix-build -A smoke && ./result/bin/marisim-smoke
+let
+  pins = import ./nix/pins.nix;
+  pkgs = import pins.nixpkgs { config = { }; overlays = [ ]; };
+in
+import ./nix/project.nix { inherit pkgs; inherit (pins) godot-cpp; }
