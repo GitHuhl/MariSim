@@ -3,12 +3,13 @@ extends Node3D
 ## and it shows on the water. Calm water (no swell) so the ship sails steadily; far
 ## from the origin. Physics fast-forwards 150 s to reach steady speed, then waves develop for 60 s at
 ## turbo speed (2 s per frame). Checks the GPU wave field against theory at the ship's actual
-## speed: Kelvin half-angle and transverse wavelength 2 pi U^2 / g. Exit code 1 on failure.
+## speed: Kelvin half-angle and transverse wavelength 2 pi U^2 / g. The turbulence channel must
+## leave a foam/bubble path along the track behind the stern and nothing ahead or far abeam.
+## Exit code 1 on failure.
 ## Run: godot4 --path . res://tests/ship_waves.tscn  (marisim-smoke renders it to frames)
 
 const ORIGIN := [1234567.25, 0.0, -7654321.5]
-const THRUST := 1.2e6 # N; Kelvin wake needs speed, not realism, until MMG (step 9)
-const TURBO_FRAMES := 30 # 2 s each: 60 s for the wake to develop and start-up rings to leave
+const TURBO_FRAMES := 40 # 2 s each: 80 s for the wake to develop and start-up rings to leave
 const VIEW_FRAMES := 4
 
 @onready var main := $Main
@@ -16,6 +17,8 @@ const VIEW_FRAMES := 4
 
 var sim := SimWorld.new()
 var ship_waves := ShipWaves.new()
+var spray := SprayRenderer.new()
+var wake := WakeRenderer.new() # far ribbon + the lace noise the foam is drawn with
 var ship_id := -1
 var ship : Node3D
 var frame := 0
@@ -46,12 +49,17 @@ func _ready() -> void:
 	ship_id = pack.spawn(sim, PackedFloat64Array([ORIGIN[0], 0.0, ORIGIN[2]]), 0.0)
 	ship = pack.instantiate_visual()
 	add_child(ship)
-	sim.set_body_external_force(ship_id, Vector3(0, 0, -THRUST), Vector3(0, 2.0, 28.0))
+	add_child(spray)
+	add_child(wake)
+	wake.track(sim, ship_id)
+	# The pack's propeller and rudder (MMG); ~73 % rpm gives Fr ~0.2, the regime where the
+	# measured cusp is Kelvin's (at higher Fr the bright cusps move, see docs/PLAN.md).
+	sim.set_body_controls(ship_id, 0.73, 0.0)
 	for i in int(150.0 / sim.get_fixed_dt()): # reach steady speed: an accelerating source distorts the wake
 		sim.step()
 
 	add_child(ship_waves)
-	ship_waves.ramp_seconds = 10.0 # the ship is already under way: fade its source in gently
+	ship_waves.ramp_seconds = 20.0 # the ship is already under way: fade its source in gently (fewer start-up rings)
 	if not ship_waves.setup(sim):
 		get_tree().quit(1)
 		return
@@ -62,6 +70,8 @@ func _sync() -> void:
 	water.set_wave_time(sim.get_time())
 	ship.transform = sim.get_body_transform(ship_id)
 	ship_waves.update()
+	spray.update(sim)
+	wake.update()
 
 func _process(delta : float) -> void:
 	frame += 1
@@ -113,5 +123,51 @@ func _check() -> void:
 	print("ship_waves: mean %.2f m/s (Fr %.2f), half-angle %.2f deg (Kelvin %.2f), transverse wavelength %.2f m (theory %.2f)" % [
 			speed, froude, m.half_angle_deg, kelvin, m.transverse_wavelength, lambda])
 	ok = absf(m.half_angle_deg - kelvin) < 2.0 and absf(m.transverse_wavelength - lambda) < 0.04 * lambda
+
+	# Turbulent wake: sample along the track (from the mean velocity direction).
+	var tq := w.get_turbulence()
+	var dir := v2 / maxf(speed, 1e-6)
+	var side := Vector2(-dir.y, dir.x)
+	var at := func(along : float, across : float) -> Vector2:
+		var p := Vector2(com[0], com[2]) + dir * along + side * across
+		var i := floori(p.x / w.cell) - w.origin_x
+		var j := floori(p.y / w.cell) - w.origin_z
+		if i < 0 or j < 0 or i >= w.size or j >= w.size: return Vector2.ZERO
+		var k := 4 * (j * w.size + i)
+		return Vector2(tq[k], tq[k + 1])
+	if OS.has_environment("MARISIM_DUMP_TURBULENCE"):
+		# Debug view of the turbulence grid: R foam, G bubbles, B current speed (/ 5 m/s).
+		var img := Image.create(w.size, w.size, false, Image.FORMAT_RGB8)
+		for j in w.size:
+			for i in w.size:
+				var k := 4 * (j * w.size + i)
+				img.set_pixel(i, j, Color(clampf(tq[k] / 3.0, 0, 1), clampf(tq[k + 1] / 3.0, 0, 1), clampf(Vector2(tq[k + 2], tq[k + 3]).length() / 5.0, 0, 1)))
+		img.save_png(OS.get_environment("MARISIM_DUMP_TURBULENCE"))
+	var astern := 0.0
+	for d in range(40, 80, 2): astern = maxf(astern, at.call(-d, 0.0).y)
+	var ahead := 0.0
+	for d in range(40, 80, 2): ahead = maxf(ahead, at.call(d, 0.0).x)
+	var abeam := 0.0
+	for d in range(-30, 30, 2): abeam = maxf(abeam, at.call(d, 45.0).x)
+	print("ship_waves: turbulence bubbles 40-80 m astern %.3f, foam ahead %.4f, foam 45 m abeam %.4f; spray particles %d" % [astern, ahead, abeam, sim.get_spray_count()])
+	# Far-field wave particles (step 8) vs the grid on the cusp line, 1.5-2.5 ship lengths behind
+	# the bow (clear of the hull's near field).
+	var bow := Vector2(com[0], com[2]) + dir * 28.0
+	var grid_cusp := 0.0
+	var far_cusp := 0.0
+	var kel := asin(1.0 / 3.0)
+	for sgn in [-1.0, 1.0]:
+		for r in range(336, 560, 2):
+			for off in [-2.0, -1.0, 0.0, 1.0, 2.0]:
+				var q : Vector2 = bow - dir * (r * 0.25) * cos(kel) + sgn * side * ((r * 0.25) * sin(kel) + off)
+				var gi := floori(q.x / w.cell) - w.origin_x
+				var gj := floori(q.y / w.cell) - w.origin_z
+				if gi >= 0 and gj >= 0 and gi < w.size and gj < w.size:
+					grid_cusp = maxf(grid_cusp, absf(hh[gj * w.size + gi]))
+				far_cusp = maxf(far_cusp, absf(sim.get_far_wave_height(q.x, q.y)))
+	print("ship_waves: cusp amplitude 84-140 m behind the bow: grid %.4f m, far-field particles %.4f m" % [grid_cusp, far_cusp])
+	var wake_ok := astern > 0.1 and ahead < 1e-3 and abeam < 0.02 and far_cusp > 0.5 * grid_cusp and far_cusp < 2.0 * grid_cusp
+	if not wake_ok: push_error("ship_waves: turbulent wake or far-field waves aren't right")
+	ok = ok and wake_ok
 	print("ship_waves: %s" % ("OK" if ok else "FAIL"))
 	if not ok: push_error("ship_waves: the ship's wake doesn't match Kelvin theory")

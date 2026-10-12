@@ -50,16 +50,21 @@ struct HydroParams {
 	double reference_speed = 1.0; // m/s
 
 	bool viscous_drag = true;
+	// With a manoeuvring model (MMG, step 9) owning surge/sway/yaw resistance, drag must not
+	// count the planar motion again: each face's velocity then excludes the hull's horizontal
+	// translation and yaw rotation, keeping the damping of heave, roll and pitch.
+	bool planar_motion_drag = true;
 
 	bool slamming = true;
 	double slam_reference_accel = 30.0; // m/s^2; swept-volume acceleration giving full stop force
 	double slam_power = 2.0;
 };
 
-// Segment of the waterline on the hull (for spray, later): endpoints in world space.
+// Segment of the waterline on the hull (for spray and foam): endpoints in world space.
 struct WaterlineSegment {
 	Vec3 a, b;
 	Vec3 normal; // outward hull normal of the triangle
+	double immersion_rate = 0.0; // m/s the water climbs this triangle (hull plunging or waves rising)
 };
 
 struct HydroResult {
@@ -75,6 +80,7 @@ struct HydroResult {
 struct HydroWorkspace {
 	std::vector<Vec3> world_vertices;
 	std::vector<double> depth; // water surface height minus vertex height (> 0: submerged)
+	std::vector<double> previous_depth; // last step's, for immersion rates
 	std::vector<double> surface_cache; // 2 per vertex, for WaterSurface warm starts
 	std::vector<double> swept_rate; // per triangle: submerged area * normal speed, last step
 	bool has_previous = false;

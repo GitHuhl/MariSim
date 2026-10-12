@@ -4,7 +4,7 @@ Goal: anyone who can edit a text file, export a glTF from Blender and make folde
 vessel. No compiling, no Godot editor, no project rebuild.
 
 **Implemented:** pack loading from folders (or a bare `.glb`), `vessel.cfg` / `dynamics.cfg`
-(`[vessel]`, `[model]`, `[hydrostatics]`, `[wake]`), physics hull from a collision node or lofted
+(`[vessel]`, `[model]`, `[hydrostatics]`, `[wake]`, `[effects]`), physics hull from a collision node or lofted
 from the model, loading estimated from the hull, collision nodes hidden from rendering,
 script detection (never run unless trusted), and the `marisim-vessel` tool (`list`, `check`,
 `init`). **Not yet:** propulsion / rudders / MMG (step 9), named attachment nodes, liveries,
@@ -117,6 +117,19 @@ centre_of_gravity=Vector3(0, 3.1, 0.5) ; m, model frame; defaults to a typical l
 [wake]
 ; start_width=6.0
 ; spread=2.4
+
+[effects]                              ; near wake (turbulence channel) and waterline spray
+; prop_diameter=2.4                    ; m; default 0.35 x hull depth (until [propulsion])
+; wake_fraction=0.25                   ; water under the hull dragged at this x hull speed
+; bow_foam=2.0                         ; foam/s at 5 m/s into the water (also stern_foam,
+; side_foam=0.06                       ;   side_foam, prop_foam)
+; wave_source_smoothing=0.3            ; ship-wave source low-pass, x deepest immersion
+; wave_amplitude=0.4                   ; ship-wave height scale (grid and far field)
+; far_waves=true                       ; emit far-field wave particles
+; spray=true
+; spray_threshold=1.2                  ; m/s driving speed; lower for light, fast boats
+; spray_rate=120                       ; particles per metre of waterline per s
+; spray_plunge=1.0                     ; weight of water climbing the hull
 
 [propulsion.main]                      ; arrives with step 9 (MMG): propellers, rudders,
 type="propeller"                       ; azimuth thrusters, bow thrusters, engine curves

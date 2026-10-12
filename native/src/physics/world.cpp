@@ -55,6 +55,9 @@ int World::add_hull_body(const HullMesh &hull, double mass, const Vec3 &com, con
 	hull.bounds(lo, hi);
 	b.hull_length = std::max(hi.z - lo.z, 1e-3);
 	b.hull_area = std::max(hull.surface_area(), 1e-6);
+	b.hull_depth = std::max(hi.y - lo.y, 1e-3);
+	b.hull_beam = std::max(hi.x - lo.x, 1e-3);
+	b.bow_point_hull = { 0.5 * (lo.x + hi.x), lo.y, lo.z };
 	const double beam = std::max(hi.x - lo.x, 1e-3);
 	b.wake.settings.stern_point_hull = { 0.5 * (lo.x + hi.x), lo.y, hi.z };
 	b.wake.settings.start_width = 0.7 * beam;
@@ -67,17 +70,115 @@ int World::add_hull_body(const HullMesh &hull, double mass, const Vec3 &com, con
 	return int(bodies.size()) - 1;
 }
 
+// Horizontal hull axes (unit, world): forward (bow, hull -z) and starboard (hull +x).
+static void horizontal_axes(const Mat3 &r, Vec3 &fwd, Vec3 &stbd) {
+	const Vec3 f = r * Vec3{ 0.0, 0.0, -1.0 };
+	const double fh = std::hypot(f.x, f.z);
+	fwd = fh > 1e-12 ? Vec3{ f.x / fh, 0.0, f.z / fh } : Vec3{ 0.0, 0.0, -1.0 };
+	stbd = Vec3{ -fwd.z, 0.0, fwd.x };
+}
+
 void World::integrate(HullBody &b, const Vec3 &force, const Vec3 &torque) const {
 	// Semi-implicit (symplectic) Euler: velocities first, then positions with the new ones.
 	BodyState &s = b.state;
-	s.velocity += force * (dt / b.mass);
+	const Propulsion &p = b.propulsion;
+	Vec3 momentum_h; // with added mass (MMG): horizontal momentum, kept across the rotation
+	if (p.enabled) {
+		Vec3 f, st;
+		horizontal_axes(b.rotation(), f, st);
+		momentum_h = f * ((b.mass + p.added_surge) * dot(s.velocity, f)) + st * ((b.mass + p.added_sway) * dot(s.velocity, st));
+		momentum_h += Vec3{ force.x, 0.0, force.z } * dt;
+		s.velocity.y += force.y * (dt / b.mass);
+	} else {
+		s.velocity += force * (dt / b.mass);
+	}
 	s.angular_momentum += torque * dt;
-	s.centre_of_mass += s.velocity * dt;
 	const Vec3 w = b.angular_velocity();
 	const Quat dq{ 0.0, w.x, w.y, w.z };
 	const Quat q = s.orientation;
 	const Quat qdot = dq * q;
 	s.orientation = Quat{ q.w + 0.5 * dt * qdot.w, q.x + 0.5 * dt * qdot.x, q.y + 0.5 * dt * qdot.y, q.z + 0.5 * dt * qdot.z }.normalized();
+	if (p.enabled) {
+		// Velocity from the momentum on the new axes: this is where the MMG coupling terms
+		// (m + m_y) v r and (m + m_x) u r come from.
+		Vec3 f, st;
+		horizontal_axes(b.rotation(), f, st);
+		const Vec3 vh = f * (dot(momentum_h, f) / (b.mass + p.added_surge)) + st * (dot(momentum_h, st) / (b.mass + p.added_sway));
+		s.velocity.x = vh.x;
+		s.velocity.z = vh.z;
+	}
+	s.centre_of_mass += s.velocity * dt;
+}
+
+void World::harbour_forces(int index, const BodyKinematics &k, Vec3 &force, Vec3 &torque) {
+	HullBody &b = bodies[index];
+	auto point_velocity = [&](const Vec3 &p) { return k.velocity + cross(k.angular_velocity, p - k.centre_of_mass); };
+	for (MooringLine &l : lines) {
+		if (l.body != index || l.parted) {
+			continue;
+		}
+		if (l.winch_target >= 0.0) {
+			l.rest_length += std::clamp(l.winch_target - l.rest_length, -l.winch_rate * dt, l.winch_rate * dt);
+		}
+		const Vec3 f = k.hull_origin + k.rotation * l.fairlead_hull;
+		const Vec3 d = l.bollard - f;
+		l.length = length(d);
+		l.tension = 0.0;
+		if (l.length > l.rest_length && l.length > 1e-9) {
+			const Vec3 u = d / l.length;
+			const double stretch_rate = -dot(point_velocity(f), u); // dL/dt with the bollard fixed
+			l.tension = std::max(0.0, l.stiffness * (l.length - l.rest_length) + l.damping * stretch_rate);
+			if (l.tension > l.breaking_load) {
+				l.parted = true;
+				l.tension = 0.0;
+				continue;
+			}
+			force += u * l.tension;
+			torque += cross(f - k.centre_of_mass, u * l.tension);
+		}
+	}
+	for (Tug &t : tugs) {
+		if (t.body != index) {
+			continue;
+		}
+		const double target = std::clamp(t.command, 0.0, 1.0) * t.max_force;
+		t.force += std::clamp(target - t.force, -t.force_rate * dt, t.force_rate * dt);
+		const double turn = std::remainder(t.command_direction - t.direction, 2.0 * M_PI);
+		t.direction += std::clamp(turn, -t.turn_rate * dt, t.turn_rate * dt);
+		const Vec3 f{ std::cos(t.direction) * t.force, 0.0, std::sin(t.direction) * t.force };
+		const Vec3 p = k.hull_origin + k.rotation * t.point_hull;
+		force += f;
+		torque += cross(p - k.centre_of_mass, f);
+	}
+	if (contacts && obstacles != nullptr && obstacles->finalized()) {
+		const std::vector<Vec3> &verts = b.workspace.world_vertices;
+		std::vector<Vec3> vel(verts.size());
+		for (size_t i = 0; i < verts.size(); ++i) {
+			vel[i] = point_velocity(verts[i]);
+		}
+		last_penetration = std::max(last_penetration,
+				contact_forces(*obstacles, contact, verts, vel, k.centre_of_mass, b.mass / std::max<size_t>(1, verts.size()), force, torque));
+	}
+}
+
+Vec3 propeller_point_hull(const HullBody &b) {
+	const double mid = b.bow_point_hull.z + 0.5 * b.hull_length;
+	const double diameter = b.propulsion.coefficients.prop_diameter * b.hull_length;
+	return { b.bow_point_hull.x, b.bow_point_hull.y + 0.6 * diameter, mid - b.propulsion.coefficients.xP * b.hull_length };
+}
+
+void World::enable_mmg(int i, double draft, double max_rpm) {
+	HullBody &b = bodies[i];
+	Propulsion &p = b.propulsion;
+	p.enabled = true;
+	p.draft = draft;
+	// Froude scaling of KVLCC2's service rpm (1.78 rps at L = 320 m): n ~ 1 / sqrt(L).
+	p.max_rpm = max_rpm > 0.0 ? max_rpm : 1.1 * 1.78 * 60.0 * std::sqrt(320.0 / b.hull_length);
+	p.rpm_rate = p.max_rpm / 15.0;
+	mmg_added_mass(p.coefficients, b.hull_length, draft, b.hydro.water_density, p.added_surge, p.added_sway, p.added_yaw);
+	b.inertia_hull.m[1][1] += p.added_yaw;
+	b.inverse_inertia_hull = inverse_diagonal(b.inertia_hull);
+	b.hydro.planar_motion_drag = false;
 }
 
 void World::step() {
@@ -87,6 +188,7 @@ void World::step() {
 		}
 		waves.evaluate(cascade_times);
 	}
+	last_penetration = 0.0;
 	const FlatWater flat(0.0);
 	const OceanSurface ocean_surface(waves);
 	const WaterSurface &water = waves.cascade_count() > 0 ? static_cast<const WaterSurface &>(ocean_surface) : flat;
@@ -107,12 +209,80 @@ void World::step() {
 		const Vec3 gravity{ 0.0, -b.hydro.gravity * b.mass, 0.0 };
 		const Vec3 f_ext = k.rotation * b.external_force_hull;
 		const Vec3 r_ext = k.rotation * (b.external_point_hull - b.centre_of_mass_hull);
-		integrate(b, b.last.force + gravity + f_ext, b.last.torque + cross(r_ext, f_ext));
+		Vec3 force = b.last.force + gravity + f_ext;
+		Vec3 torque = b.last.torque + cross(r_ext, f_ext);
+		if (b.propulsion.enabled) {
+			Propulsion &p = b.propulsion;
+			p.rpm += std::clamp(p.rpm_target - p.rpm, -p.rpm_rate * dt, p.rpm_rate * dt);
+			p.rudder += std::clamp(p.rudder_target - p.rudder, -p.rudder_rate * dt, p.rudder_rate * dt);
+			Vec3 fwd, stbd;
+			horizontal_axes(k.rotation, fwd, stbd);
+			// Midship, at half draft: where the hull's lateral force acts (with the centre of
+			// gravity above it, ships heel outward in a turn).
+			const Vec3 mid_hull{ b.bow_point_hull.x, b.bow_point_hull.y + 0.5 * p.draft, b.bow_point_hull.z + 0.5 * b.hull_length };
+			const Vec3 mid = k.hull_origin + k.rotation * mid_hull;
+			const Vec3 vm = k.velocity + cross(k.angular_velocity, mid - k.centre_of_mass);
+			MmgInput in;
+			in.u = dot(vm, fwd);
+			in.v = dot(vm, stbd);
+			in.r = -k.angular_velocity.y; // bow to starboard
+			in.rpm = p.rpm;
+			in.rudder = p.rudder;
+			in.length = b.hull_length;
+			in.draft = p.draft;
+			in.rho = b.hydro.water_density;
+			p.last = mmg_forces(p.coefficients, in);
+			p.u = in.u;
+			p.v = in.v;
+			p.r = in.r;
+			const Vec3 f_mmg = fwd * p.last.X + stbd * p.last.Y;
+			force += f_mmg;
+			torque += cross(mid - k.centre_of_mass, f_mmg) + Vec3{ 0.0, -p.last.N, 0.0 };
+		}
+		harbour_forces(int(&b - bodies.data()), k, force, torque);
+		integrate(b, force, torque);
 
 		const Vec3 stern = b.hull_origin() + b.rotation() * b.wake.settings.stern_point_hull;
 		b.wake.record(time() + dt, stern.x, stern.z, std::hypot(b.state.velocity.x, b.state.velocity.z));
+		spray_field.emit(b.spray, b.last.waterline, k.centre_of_mass, k.velocity, k.angular_velocity, time() + dt, dt, b.spray_accumulator);
+	}
+	spray_field.expire(time() + dt);
+
+	// Far-field wave particles, on their own fixed interval (whole steps).
+	const int64_t every = std::max<int64_t>(1, int64_t(std::llround(far_wave_interval / dt)));
+	if ((steps + 1) % every == 0) {
+		const double t = time() + dt;
+		for (const HullBody &b : bodies) {
+			if (b.far_waves) {
+				particles.emit_kelvin(kelvin_source(b), t, double(every) * dt);
+			}
+		}
+		particles.update(t, obstacles);
 	}
 	++steps;
+}
+
+ocean::KelvinSource World::kelvin_source(const HullBody &b) const {
+	ocean::KelvinSource s;
+	const Mat3 r = b.rotation();
+	const Vec3 bow = b.hull_origin() + r * b.bow_point_hull;
+	s.x = bow.x;
+	s.z = bow.z;
+	const Vec3 fwd = r * Vec3{ 0.0, 0.0, -1.0 };
+	const double fh = std::hypot(fwd.x, fwd.z);
+	s.heading_x = fh > 0.0 ? fwd.x / fh : 0.0;
+	s.heading_z = fh > 0.0 ? fwd.z / fh : -1.0;
+	// Speed through the water along the heading (sideways drift doesn't make a Kelvin wake).
+	s.speed = std::max(0.0, b.state.velocity.x * s.heading_x + b.state.velocity.z * s.heading_z);
+	s.length = b.hull_length;
+	s.beam = b.hull_beam;
+	double draft = 0.0;
+	for (double d : b.workspace.depth) {
+		draft = std::max(draft, d);
+	}
+	s.draft = draft;
+	s.amplitude_scale = b.wave_amplitude;
+	return s;
 }
 
 int World::advance(double elapsed, int max_steps) {

@@ -271,7 +271,45 @@ func spawn(sim : SimWorld, position : PackedFloat64Array, yaw : float) -> int:
 	if body >= 0 and dynamics_cfg.has_section("wake"):
 		sim.set_body_wake(body, dynamics_cfg.get_value("wake", "start_width", 0.7 * hull.beam),
 				dynamics_cfg.get_value("wake", "spread", 0.3 * hull.beam), dynamics_cfg.get_value("wake", "max_age", 240.0))
+	if body >= 0 and dynamics_cfg.has_section("effects"):
+		var effects := {}
+		for key in dynamics_cfg.get_section_keys("effects"):
+			effects[key] = dynamics_cfg.get_value("effects", key)
+		sim.set_body_effects(body, effects)
+	if body >= 0 and has_propulsion():
+		sim.enable_body_propulsion(body, propulsion_settings())
 	return body
+
+## True when dynamics.cfg describes a propeller ([propulsion.*]): the vessel then manoeuvres
+## with the MMG model (engine and helm via SimWorld.set_body_controls).
+func has_propulsion() -> bool:
+	return _first_section("propulsion") != ""
+
+## SimWorld.enable_body_propulsion() settings from [propulsion.*], [rudder.*], [manoeuvring].
+func propulsion_settings() -> Dictionary:
+	var s := {draft = loading.draft}
+	var prop := _first_section("propulsion")
+	if prop != "":
+		if dynamics_cfg.has_section_key(prop, "diameter"): s.prop_diameter = float(dynamics_cfg.get_value(prop, "diameter"))
+		if dynamics_cfg.has_section_key(prop, "max_rpm"): s.max_rpm = float(dynamics_cfg.get_value(prop, "max_rpm"))
+		if dynamics_cfg.has_section_key(prop, "rpm_rate"): s.rpm_rate = float(dynamics_cfg.get_value(prop, "rpm_rate"))
+	var rudder := _first_section("rudder")
+	if rudder != "":
+		if dynamics_cfg.has_section_key(rudder, "area"): s.rudder_area = float(dynamics_cfg.get_value(rudder, "area"))
+		if dynamics_cfg.has_section_key(rudder, "max_angle"): s.max_rudder_deg = float(dynamics_cfg.get_value(rudder, "max_angle"))
+		if dynamics_cfg.has_section_key(rudder, "rate"): s.rudder_rate_deg = float(dynamics_cfg.get_value(rudder, "rate"))
+	if dynamics_cfg.has_section("manoeuvring"):
+		var c := {}
+		for key in dynamics_cfg.get_section_keys("manoeuvring"):
+			c[key] = float(dynamics_cfg.get_value("manoeuvring", key))
+		s.coefficients = c
+	return s
+
+func _first_section(prefix : String) -> String:
+	for section in dynamics_cfg.get_sections():
+		if section == prefix or section.begins_with(prefix + "."):
+			return section
+	return ""
 
 ## The visual model in the vessel frame (place it at sim.get_body_transform(id)). Collision
 ## hull nodes are removed, so they are never rendered.
@@ -354,7 +392,11 @@ gyration=Vector3(%.2f, %.2f, %.2f)            ; m about pitch, yaw, roll axes (0
 [wake]
 ; start_width=%.1f    ; m
 ; spread=%.1f         ; m per sqrt(second)
-""" % [loading.draft, loading.mass, c.x, c.y, c.z, loading.gm, g.x, g.y, g.z, loading.gm, 0.7 * hull.beam, 0.3 * hull.beam]
+
+[effects]             ; near wake and spray (defaults suit most ships)
+; prop_diameter=%.1f  ; m (default 0.35 x hull depth)
+; spray_threshold=1.2 ; m/s; lower for light, fast boats
+""" % [loading.draft, loading.mass, c.x, c.y, c.z, loading.gm, g.x, g.y, g.z, loading.gm, 0.7 * hull.beam, 0.3 * hull.beam, 0.35 * hull.depth]
 		if _write(dir.path_join("dynamics.cfg"), t): written.append("dynamics.cfg")
 	return written
 

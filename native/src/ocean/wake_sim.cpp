@@ -27,7 +27,54 @@ bool WakeSim::init(const WakeSimSettings &settings) {
 	}
 	t = 0.0;
 	ox = oz = 0;
+	levels = s.depth_levels.empty() ? std::vector<double>{ s.depth } : s.depth_levels;
+	if (levels.size() > size_t(MAX_DEPTH_LEVELS)) {
+		levels.resize(MAX_DEPTH_LEVELS);
+	}
+	info.assign(size_t(n) * n, WakeCellInfo{ 1.0f, 0.0f, float(s.depth), 0.0f });
 	return true;
+}
+
+void WakeSim::set_obstacles(const ObstacleField *field) {
+	obstacles = field;
+}
+
+// Blend coordinate of a depth among the levels: level index + fraction (log-depth).
+static float depth_blend(const std::vector<double> &levels, double d) {
+	if (levels.size() < 2 || d <= levels.front()) {
+		return 0.0f;
+	}
+	for (size_t k = 0; k + 1 < levels.size(); ++k) {
+		if (d < levels[k + 1]) {
+			return float(double(k) + std::log(d / levels[k]) / std::log(levels[k + 1] / levels[k]));
+		}
+	}
+	return float(levels.size() - 1);
+}
+
+void WakeSim::update_cell_info() {
+	if (obstacles == nullptr) {
+		const float b = depth_blend(levels, s.depth);
+		for (WakeCellInfo &c : info) {
+			c = { 1.0f, 0.0f, float(s.depth), b };
+		}
+		return;
+	}
+	for (int j = 0; j < n; ++j) {
+		for (int i = 0; i < n; ++i) {
+			const ObstacleSample o = obstacles->sample((ox + i + 0.5) * s.cell, (oz + j + 0.5) * s.cell);
+			WakeCellInfo &c = info[size_t(j) * n + i];
+			c.water = o.depth > 0.0f ? 1.0f : 0.0f;
+			c.depth = std::max(o.depth, 0.0f);
+			c.damping = 0.0f;
+			if (o.depth > 0.0f && o.material >= 0 && size_t(o.material) < obstacles->materials.size()) {
+				const ObstacleMaterial &m = obstacles->materials[o.material];
+				const double r = std::clamp(1.0 - double(o.distance) / std::max(m.band, 1e-6), 0.0, 1.0);
+				c.damping = float(m.absorption * r * r);
+			}
+			c.blend = depth_blend(levels, std::max(double(o.depth), 1e-3));
+		}
+	}
 }
 
 void WakeSim::recenter(double x, double zc) {
@@ -87,13 +134,44 @@ void WakeSim::step(const std::vector<PressurePatch> &patches, double source_scal
 			}
 		}
 	}
+	update_cell_info();
 	for (size_t k = 0; k < h.size(); ++k) {
-		h[k] *= sponge[k];
-		phi[k] *= sponge[k];
+		const double keep = sponge[k] * std::exp(-double(info[k].damping) * dt) * info[k].water;
+		h[k] *= keep;
+		phi[k] *= keep;
 		z[k] = Complex(h[k], phi[k]);
 	}
 	forward_fft(z);
 
+	const int nl = int(levels.size());
+	if (nl == 1) {
+		propagate(z, levels[0], h, phi);
+	} else {
+		std::vector<double> hl(size_t(nl) * h.size()), pl(size_t(nl) * h.size());
+		std::vector<double> hk(h.size()), pk(h.size());
+		for (int l = 0; l < nl; ++l) {
+			propagate(z, levels[l], hk, pk);
+			std::copy(hk.begin(), hk.end(), hl.begin() + size_t(l) * h.size());
+			std::copy(pk.begin(), pk.end(), pl.begin() + size_t(l) * h.size());
+		}
+		for (size_t k = 0; k < h.size(); ++k) {
+			const float b = info[k].blend;
+			const int l0 = std::min(int(b), nl - 1), l1 = std::min(l0 + 1, nl - 1);
+			const double f = double(b) - l0;
+			h[k] = hl[size_t(l0) * h.size() + k] * (1.0 - f) + hl[size_t(l1) * h.size() + k] * f;
+			phi[k] = pl[size_t(l0) * h.size() + k] * (1.0 - f) + pl[size_t(l1) * h.size() + k] * f;
+		}
+	}
+	for (size_t k = 0; k < h.size(); ++k) {
+		h[k] *= info[k].water;
+		phi[k] *= info[k].water;
+	}
+	t += dt;
+}
+
+void WakeSim::propagate(const std::vector<Complex> &spectrum, double depth, std::vector<double> &h_out, std::vector<double> &phi_out) const {
+	const std::vector<Complex> &z = spectrum;
+	const double dt = s.dt;
 	// Exact propagation of each mode. Z = H + i Phi with H, Phi the spectra of the real fields.
 	std::vector<Complex> out(z.size());
 	const double dk = 2.0 * M_PI / (n * s.cell);
@@ -111,7 +189,7 @@ void WakeSim::step(const std::vector<PressurePatch> &patches, double source_scal
 			const double k = std::sqrt(kx * kx + kz * kz);
 			Complex h2 = H, p2 = Complex();
 			if (k > 0.0) {
-				const double a = k * std::tanh(k * s.depth);
+				const double a = k * std::tanh(k * depth);
 				const double w = std::sqrt(s.gravity * a);
 				const double c = std::cos(w * dt), sn = std::sin(w * dt);
 				const double damp = std::exp(-2.0 * s.viscosity * k * k * dt);
@@ -124,10 +202,60 @@ void WakeSim::step(const std::vector<PressurePatch> &patches, double source_scal
 	fft.transform(out);
 	const double norm = 1.0 / (double(n) * n);
 	for (size_t k = 0; k < out.size(); ++k) {
-		h[k] = out[k].real() * norm;
-		phi[k] = out[k].imag() * norm;
+		h_out[k] = out[k].real() * norm;
+		phi_out[k] = out[k].imag() * norm;
 	}
-	t += dt;
+}
+
+PressurePatch smooth_patch(const PressurePatch &p, double sigma, double cell) {
+	if (sigma <= 0.0 || p.width <= 0 || p.height <= 0) {
+		return p;
+	}
+	const int r = int(std::ceil(3.0 * sigma / cell));
+	std::vector<double> kernel(2 * r + 1);
+	double sum = 0.0;
+	for (int k = -r; k <= r; ++k) {
+		kernel[k + r] = std::exp(-0.5 * (k * cell / sigma) * (k * cell / sigma));
+		sum += kernel[k + r];
+	}
+	for (double &k : kernel) {
+		k /= sum;
+	}
+	PressurePatch out;
+	out.x0 = p.x0 - r;
+	out.z0 = p.z0 - r;
+	out.width = p.width + 2 * r;
+	out.height = p.height + 2 * r;
+	// Rows, then columns (separable).
+	std::vector<double> tmp(size_t(out.width) * p.height, 0.0);
+	for (int j = 0; j < p.height; ++j) {
+		for (int i = 0; i < p.width; ++i) {
+			const double v = p.depth[size_t(j) * p.width + i];
+			if (v == 0.0) {
+				continue;
+			}
+			for (int k = 0; k <= 2 * r; ++k) {
+				tmp[size_t(j) * out.width + i + k] += v * kernel[k];
+			}
+		}
+	}
+	out.depth.assign(size_t(out.width) * out.height, 0.0f);
+	std::vector<double> acc(out.depth.size(), 0.0);
+	for (int j = 0; j < p.height; ++j) {
+		for (int i = 0; i < out.width; ++i) {
+			const double v = tmp[size_t(j) * out.width + i];
+			if (v == 0.0) {
+				continue;
+			}
+			for (int k = 0; k <= 2 * r; ++k) {
+				acc[size_t(j + k) * out.width + i] += v * kernel[k];
+			}
+		}
+	}
+	for (size_t k = 0; k < acc.size(); ++k) {
+		out.depth[k] = float(acc[k]);
+	}
+	return out;
 }
 
 double WakeSim::height_at(double x, double zc) const {
@@ -215,8 +343,8 @@ KelvinMeasurement measure_kelvin(const std::vector<double> &heights, int size, d
 	// lateral amplitude profile (max |h| over one wavelength along the track) on each side and
 	// take its outermost local maximum that reaches 30 % of the station's peak: the cusp ridge,
 	// whatever transverse or diverging waves lie inside it. The angle is the slope of a straight
-	// line fitted through the ridge points, so it doesn't depend on where along a long hull the
-	// V starts (the bow, not the hull's centre).
+	// line fitted (robustly) through the ridge points, so it doesn't depend on where along a long
+	// hull the V starts (the bow, not the hull's centre).
 	std::vector<double> fs, fy;
 	for (double sb = 3.0 * lambda; sb < reach; sb += 0.25 * lambda) {
 		const double y_max = std::min(sb * 0.6, reach);
@@ -245,19 +373,49 @@ KelvinMeasurement measure_kelvin(const std::vector<double> &heights, int size, d
 		++m.rows;
 	}
 	if (fs.size() >= 4) {
-		double ms = 0.0, my = 0.0;
-		for (size_t k = 0; k < fs.size(); ++k) {
-			ms += fs[k];
-			my += fy[k];
+		// Least squares, then drop ridge points far off the line (stations whose outermost
+		// ridge is something else: start-up rings, a faint arc) and refit.
+		std::vector<bool> keep(fs.size(), true);
+		double slope = 0.0, icpt = 0.0;
+		for (int pass = 0; pass < 2; ++pass) {
+			double ms = 0.0, my = 0.0, n = 0.0;
+			for (size_t k = 0; k < fs.size(); ++k) {
+				if (keep[k]) {
+					ms += fs[k];
+					my += fy[k];
+					n += 1.0;
+				}
+			}
+			ms /= n;
+			my /= n;
+			double sxy = 0.0, sxx = 0.0;
+			for (size_t k = 0; k < fs.size(); ++k) {
+				if (keep[k]) {
+					sxy += (fs[k] - ms) * (fy[k] - my);
+					sxx += (fs[k] - ms) * (fs[k] - ms);
+				}
+			}
+			slope = sxy / sxx;
+			icpt = my - slope * ms;
+			if (pass == 0) {
+				std::vector<double> res(fs.size());
+				for (size_t k = 0; k < fs.size(); ++k) {
+					res[k] = std::abs(fy[k] - (icpt + slope * fs[k]));
+				}
+				std::vector<double> sorted = res;
+				std::nth_element(sorted.begin(), sorted.begin() + sorted.size() / 2, sorted.end());
+				const double limit = std::max(3.0 * sorted[sorted.size() / 2], 0.5 * lambda);
+				int kept = 0;
+				for (size_t k = 0; k < fs.size(); ++k) {
+					keep[k] = res[k] <= limit;
+					kept += keep[k] ? 1 : 0;
+				}
+				if (kept < 4) {
+					break;
+				}
+			}
 		}
-		ms /= fs.size();
-		my /= fs.size();
-		double sxy = 0.0, sxx = 0.0;
-		for (size_t k = 0; k < fs.size(); ++k) {
-			sxy += (fs[k] - ms) * (fy[k] - my);
-			sxx += (fs[k] - ms) * (fs[k] - ms);
-		}
-		m.half_angle_deg = std::atan(sxy / sxx) * 180.0 / M_PI;
+		m.half_angle_deg = std::atan(slope) * 180.0 / M_PI;
 	}
 	return m;
 }

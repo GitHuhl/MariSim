@@ -1,8 +1,9 @@
 class_name ShipWaves extends Node
-## Ship-generated waves on the rendered water (plan step 5): runs the GPU eWave solver
-## (WakeWaves) on the physics clock, fed by the hull pressure patches of tracked SimWorld
-## bodies, on a grid that follows a focus ship. water.gdshader adds the result (height and
-## slope). Ships never feel their own waves: this is render-side only.
+## Ship-generated waves and near-field turbulent wake on the rendered water (plan steps 5, 6):
+## runs the GPU eWave solver and turbulence channel (WakeWaves) on the physics clock, fed by
+## the hull pressure and turbulence sources of tracked SimWorld bodies, on a grid that follows
+## a focus ship. water.gdshader adds the waves (height, slope) and merges the turbulence
+## (foam, bubbles) into the wake. Ships never feel their own waves: render-side only.
 ##
 ##   var waves := ShipWaves.new(); add_child(waves)
 ##   waves.setup(sim)
@@ -37,12 +38,18 @@ func setup(world : SimWorld) -> bool:
 	if not waves.setup(grid_size, cell, step_dt, water_depth): return false
 	steps_done = int(floor(sim.get_time() / step_dt))
 	WATER_MAT.set_shader_parameter(&'ship_waves', waves.texture)
+	WATER_MAT.set_shader_parameter(&'ship_turbulence', waves.turbulence_texture)
 	return true
 
 func _exit_tree() -> void:
 	# Unbind before the GPU texture is freed, or the water material references a dead texture.
 	WATER_MAT.set_shader_parameter(&'ship_waves', null)
+	WATER_MAT.set_shader_parameter(&'ship_turbulence', null)
 	waves.free_resources()
+
+## Coastline/structures/bathymetry for the waves (step 7); see WakeWaves.set_obstacles.
+func set_obstacles(field : WakeObstacles, levels := PackedFloat64Array()) -> void:
+	waves.set_obstacles(field, levels)
 
 func track(body_id : int, follow := false) -> void:
 	bodies[body_id] = sim.get_time()
@@ -69,11 +76,15 @@ func _step() -> void:
 		var back := Vector2(v.x, v.z).normalized() * (0.25 * grid_size * cell) if Vector2(v.x, v.z).length() > 0.3 else Vector2.ZERO
 		waves.recenter(com[0] - back.x, com[2] - back.y)
 	var patches := []
+	var turbulence := []
 	var t := sim.get_time()
 	for id in bodies:
 		var r := clampf((t - bodies[id]) / ramp_seconds, 0.0, 1.0)
-		var patch := sim.get_body_pressure_patch(id, cell)
-		if patch.is_empty() or r <= 0.0: continue
+		var sources := sim.get_body_wake_sources(id, cell)
+		if sources.is_empty() or r <= 0.0: continue
+		turbulence.append(sources.turbulence)
+		var patch : Dictionary = sources.pressure
+		if patch.is_empty(): continue
 		# Per-body ramp: scale this patch's depths (smoothstep).
 		if r < 1.0:
 			var d : PackedFloat32Array = patch.depth
@@ -81,5 +92,5 @@ func _step() -> void:
 			for i in d.size(): d[i] *= f
 			patch.depth = d
 		patches.append(patch)
-	waves.step(patches, amplitude)
+	waves.step(patches, amplitude, turbulence)
 	steps_done += 1

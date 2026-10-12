@@ -6,6 +6,7 @@ extends Node3D
 ##    stay put in world space.
 ##  - Red buoys at SimWorld.get_ocean_height() must sit on the rendered water, the ship must
 ##    float upright, and the run fails (exit code 1) on NaN, capsize or sinking.
+##  - Waves running up the hull throw waterline spray (SprayRenderer); some must fly.
 ## Run: godot4 --path . res://tests/hull_float.tscn  (marisim-smoke renders it to frames)
 
 const ORIGIN := [1234567.25, 0.0, -7654321.5] # world coordinates of render-space zero
@@ -25,6 +26,8 @@ var ship_id := -1
 var ship: MeshInstance3D
 var buoys: Array[MeshInstance3D] = []
 var frame := 0
+var spray := SprayRenderer.new()
+var max_spray := 0
 var max_heel := 0.0
 var min_freeboard := INF
 var ok := true
@@ -52,6 +55,7 @@ func _ready() -> void:
 	ship = MeshInstance3D.new()
 	ship.mesh = HullVisual.build(hull.vertices, hull.indices)
 	add_child(ship)
+	add_child(spray)
 
 	var ball := SphereMesh.new()
 	ball.radius = 0.5
@@ -75,6 +79,8 @@ func _process(delta: float) -> void:
 	sim.advance(delta)
 	water.set_wave_time(sim.get_time())
 	ship.transform = sim.get_body_transform(ship_id)
+	spray.update(sim)
+	max_spray = maxi(max_spray, sim.get_spray_count())
 	var origin := sim.get_origin()
 	for b in buoys:
 		b.position.y = sim.get_ocean_height(origin[0] + b.position.x, origin[2] + b.position.z)
@@ -95,10 +101,10 @@ func _process(delta: float) -> void:
 
 func _finish() -> void:
 	# CoG is KG - DRAFT = 1 m above the water at rest; allow for heave in Hs ~6 m seas.
-	if max_heel > 45.0 or min_freeboard < -3.0:
+	if max_heel > 45.0 or min_freeboard < -3.0 or max_spray == 0:
 		ok = false
-	print("hull_float: %d steps, max heel %.1f deg, lowest CoG above surface %.2f m -> %s" % [
-		sim.get_step_count(), max_heel, min_freeboard, "OK" if ok else "FAIL"])
+	print("hull_float: %d steps, max heel %.1f deg, lowest CoG above surface %.2f m, up to %d spray particles -> %s" % [
+		sim.get_step_count(), max_heel, min_freeboard, max_spray, "OK" if ok else "FAIL"])
 	if not ok:
 		push_error("hull_float: ship did not float correctly")
 	get_tree().quit(0 if ok else 1)

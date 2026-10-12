@@ -13,6 +13,7 @@
 // (assets/wake/wake_waves*.glsl). Pure C++, deterministic.
 
 #include "fft.h"
+#include "obstacles.h"
 
 #include <cstdint>
 #include <vector>
@@ -28,6 +29,21 @@ struct WakeSimSettings {
 	double sponge_fraction = 0.1; // of the grid width, on every edge
 	double sponge_rate = 3.0; // 1/s damping at the very edge
 	double viscosity = 1e-3; // m^2/s, damps mode k as exp(-2 nu k^2 t)
+	// Obstacles (step 7): with an ObstacleField, the local depth picks the dispersion by
+	// blending solutions propagated at these depths (ascending, at most MAX_DEPTH_LEVELS; empty:
+	// `depth` only). Cells shallower/deeper than the range use the nearest level.
+	std::vector<double> depth_levels;
+};
+
+constexpr int MAX_DEPTH_LEVELS = 4;
+
+// Per grid cell, derived from the obstacles each step: water (1) or solid (0), shore sponge
+// rate (1/s), local depth (m), and the weight of depth level `level` vs level + 1.
+struct WakeCellInfo {
+	float water = 1.0f;
+	float damping = 0.0f;
+	float depth = 0.0f;
+	float blend = 0.0f; // level + fraction toward the next level
 };
 
 // Immersion depth (m) on a block of world cells: cell (x0 + c, z0 + r) holds depth[r * width + c].
@@ -37,6 +53,12 @@ struct PressurePatch {
 	int width = 0, height = 0;
 	std::vector<float> depth;
 };
+
+// Gaussian low-pass of a patch (sigma in m; the patch grows by 3 sigma). A hull is a submerged
+// body, not a pressure at the surface: smoothing over about half the draft attenuates the
+// short waves roughly as exp(-k T / 2)-like depth attenuation would, keeping the total
+// displaced volume (the Kelvin pattern's long waves).
+PressurePatch smooth_patch(const PressurePatch &p, double sigma, double cell);
 
 class WakeSim {
 public:
@@ -48,6 +70,11 @@ public:
 	// World cell index of grid cell (0, 0).
 	int64_t origin_x() const { return ox; }
 	int64_t origin_z() const { return oz; }
+
+	// Obstacles for the following steps (null: open water of uniform `depth`). Not owned; must
+	// be finalized and outlive its use.
+	void set_obstacles(const ObstacleField *field);
+	const std::vector<WakeCellInfo> &cell_info() const { return info; }
 
 	// One step of dt. Each patch adds -g * depth * source_scale to dphi/dt (p = rho g d).
 	void step(const std::vector<PressurePatch> &patches, double source_scale = 1.0);
@@ -69,6 +96,11 @@ private:
 	double t = 0.0;
 	std::vector<double> h, phi, sponge;
 	std::vector<Complex> z;
+	const ObstacleField *obstacles = nullptr;
+	std::vector<WakeCellInfo> info;
+	std::vector<double> levels;
+	void update_cell_info();
+	void propagate(const std::vector<Complex> &spectrum, double depth, std::vector<double> &h_out, std::vector<double> &phi_out) const;
 	InverseFFT2D fft;
 	void forward_fft(std::vector<Complex> &g) const;
 };

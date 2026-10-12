@@ -3,6 +3,7 @@
 #include "physics/hull.h"
 #include "physics/hydro.h"
 #include "physics/mesh_hull.h"
+#include "physics/mmg.h"
 #include "physics/wake.h"
 #include "physics/world.h"
 
@@ -560,7 +561,467 @@ void test_hull_pressure_patch() {
 
 } // namespace
 
+
+// Turbulence sources and spray (step 6) on the ship hull: at rest, and under way after 60 s of
+// thrust (bow toward -z, thrust point near the stern).
+World ship_under_way(double thrust, double seconds, double spray_threshold = 1.2) {
+	World w;
+	const HullMesh hull = make_ship_hull(ShipHullShape());
+	const double mass = RHO * displaced_volume_at_draft(hull, 3.5);
+	w.add_hull_body(hull, mass, { 0, 4.5, 1.0 }, { 15, 15.6, 4.56 }, { 0, -3.5, 0 }, 0.0);
+	w.body(0).external_force_hull = { 0, 0, -thrust };
+	w.body(0).external_point_hull = { 0, 2.0, 25.0 };
+	w.body(0).spray.threshold_speed = spray_threshold;
+	for (int i = 0; i < int(seconds * 120); ++i) {
+		w.step();
+	}
+	return w;
+}
+
+void test_turbulence_sources() {
+	const double cell = 0.5;
+	constexpr int S = marisim::ocean::TurbulencePatch::STRIDE;
+	{
+		World w = ship_under_way(0.0, 5.0);
+		const auto p = hull_turbulence_patch(w.body(0), cell, hull_pressure_patch(w.body(0), cell));
+		double foam = 0.0;
+		for (size_t k = 0; k < p.data.size(); k += S) {
+			foam = std::max(foam, double(p.data[k]));
+		}
+		check(foam < 0.02, "turbulence sources: a hull at rest makes (almost) no foam (1/s)", foam, 0.02);
+		check(w.spray().particles().empty(), "spray: none from a hull at rest");
+	}
+	// A low spray threshold (a light, fast boat's setting) so this slow test ship throws some.
+	World w = ship_under_way(1e6, 60.0, 0.3);
+	const HullBody &b = w.body(0);
+	const double speed = length(b.state.velocity);
+	const auto p = hull_turbulence_patch(b, cell, hull_pressure_patch(b, cell));
+	// Foam by region along the hull (bow at the most negative z of the waterline).
+	double zmin = 1e9, zmax = -1e9;
+	for (const WaterlineSegment &s : b.last.waterline) {
+		zmin = std::min({ zmin, s.a.z, s.b.z });
+		zmax = std::max({ zmax, s.a.z, s.b.z });
+	}
+	const double len = zmax - zmin, zc = b.state.centre_of_mass.z;
+	double bow = 0.0, mid = 0.0, ahead = 0.0, abeam = 0.0;
+	double best_relax = 0.0, jet_x = 0.0, jet_z = 0.0;
+	for (int j = 0; j < p.height; ++j) {
+		for (int i = 0; i < p.width; ++i) {
+			const float *d = &p.data[(size_t(j) * p.width + i) * S];
+			const double x = (p.x0 + i + 0.5) * cell, z = (p.z0 + j + 0.5) * cell;
+			if (z < zmin + 0.15 * len) {
+				bow = std::max(bow, double(d[0]));
+			} else if (std::abs(z - (zmin + 0.5 * len)) < 0.1 * len) {
+				mid = std::max(mid, double(d[0]));
+			}
+			if (z < zmin - 3.0) {
+				ahead = std::max(ahead, double(d[0]));
+			}
+			if (std::abs(x - b.state.centre_of_mass.x) > 12.0) {
+				abeam = std::max(abeam, double(d[0]));
+			}
+			if (d[2] > best_relax) {
+				best_relax = d[2];
+				jet_x = d[3];
+				jet_z = d[4];
+			}
+		}
+	}
+	std::printf("INFO under way at %.2f m/s: foam rate bow %.3f, midships %.3f /s; patch %dx%d\n", speed, bow, mid, p.width, p.height);
+	check(bow > 2.0 * mid && bow > 0.1, "turbulence sources: bow foam > 2x midships", bow / std::max(mid, 1e-9), 2.0);
+	check(ahead == 0.0 && abeam == 0.0, "turbulence sources: nothing ahead of the bow or far abeam");
+	const TurbulenceSourceSettings &st = b.turbulence;
+	const double va = speed * (1.0 - st.wake_fraction);
+	const double jet = propeller_jet_speed(1e6, 0.35 * b.hull_depth, va, RHO);
+	const double err = std::hypot(jet_x, jet_z - 0.6 * jet) / (0.6 * jet);
+	check(best_relax > 0.8 * st.prop_relax && err < 0.02, "turbulence sources: propwash jet aft at 0.6 x actuator-disc speed (rel. err)", err, 0.02);
+	(void)zc;
+
+	// Spray from the bow under way: present, ballistic, deterministic.
+	const auto &sp = w.spray().particles();
+	double fore = 0.0, worst = 0.0;
+	for (const SprayParticle &q : sp) {
+		fore += (q.p0.z < zmin + 0.3 * len) ? 1.0 : 0.0;
+		worst = std::max(worst, std::abs(w.spray().position(q, q.t0 + q.life).y - q.p0.y));
+	}
+	std::printf("INFO spray: %zu particles live, %.0f%% from the fore 30%%\n", sp.size(), 100.0 * fore / std::max<size_t>(1, sp.size()));
+	check(sp.size() >= 5 && fore > 0.8 * sp.size(), "spray: thrown from the bow under way (fraction fore)", fore / std::max<size_t>(1, sp.size()), 0.8);
+	check(worst < 1e-6, "spray: particles land back at their emission height (m)", worst, 1e-6);
+	World w2 = ship_under_way(1e6, 60.0, 0.3);
+	bool same = w2.spray().particles().size() == sp.size();
+	for (size_t i = 0; same && i < sp.size(); ++i) {
+		same = w2.spray().particles()[i].p0.x == sp[i].p0.x && w2.spray().particles()[i].v0.y == sp[i].v0.y;
+	}
+	check(same, "spray: bit-identical between runs");
+
+	// Ballistics without drag: flight time 2 vy / g.
+	SprayField f;
+	SpraySettings ss;
+	ss.drag = 0.0;
+	ss.threshold_speed = 0.0;
+	ss.scatter = 0.0;
+	ss.carry = 0.0;
+	double acc = 0.0;
+	std::vector<WaterlineSegment> seg{ { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 0, -1 } } };
+	f.emit(ss, seg, { 0, 0, 1 }, { 0, 0, -4.0 }, { 0, 0, 0 }, 1.0, 1.0, acc);
+	const SprayParticle &q = f.particles().at(0);
+	check(std::abs(q.life - 2.0 * q.v0.y / G) < 1e-9, "spray: drag-free flight time 2 vy / g (s)", q.life, 2.0 * q.v0.y / G);
+
+	// A box dropped onto the water slams: a burst of spray.
+	World d = box_world(2.0, T - 1.5, 0.0, HydroParams());
+	d.body(0).state.velocity = { 0, -4.0, 0 };
+	size_t burst = 0;
+	for (int i = 0; i < 60; ++i) {
+		d.step();
+		burst = std::max(burst, d.spray().particles().size());
+	}
+	std::printf("INFO slam: up to %zu spray particles in flight\n", burst);
+	check(burst > 100, "spray: burst when a flat bottom slams (particles)", double(burst), 100);
+}
+
+
+// Far-field wave particles from a ship under way (step 8): emitted on the Kelvin cusp, and
+// reflected by a quay 80 m off the track.
+void test_far_waves() {
+	auto run = [](bool quay) {
+		World w;
+		const HullMesh hull = make_ship_hull(ShipHullShape());
+		const double mass = RHO * displaced_volume_at_draft(hull, 3.5);
+		w.add_hull_body(hull, mass, { 0, 4.5, 1.0 }, { 15, 15.6, 4.56 }, { 0, -3.5, 0 }, 0.0);
+		w.body(0).external_force_hull = { 0, 0, -1e6 };
+		w.body(0).external_point_hull = { 0, 2.0, 25.0 };
+		marisim::ocean::ObstacleField *f = new marisim::ocean::ObstacleField();
+		f->init(-200.0, -800.0, 1.0, 400, 900, 30.0);
+		if (quay) {
+			f->add_polygon({ 80, -900, 300, -900, 300, 200, 80, 200 }, 1, 2.0);
+		}
+		f->finalize();
+		w.obstacles = f;
+		for (int i = 0; i < 120 * 120; ++i) {
+			w.step();
+		}
+		return std::make_pair(std::move(w), f);
+	};
+	auto [w, f] = run(true);
+	const auto &ps = w.far_waves().particles();
+	int reflected = 0, inside = 0;
+	for (const auto &p : ps) {
+		reflected += p.bounces > 0 ? 1 : 0;
+		double x, z;
+		w.far_waves().centre(p, w.time(), x, z);
+		inside += x > 81.0 ? 1 : 0;
+	}
+	std::printf("INFO far waves: %zu particles, %d reflected off the quay, ship at %.2f m/s\n", ps.size(), reflected, length(w.body(0).state.velocity));
+	check(ps.size() > 100 && reflected > 10, "far waves: emitted under way and reflected by a quay (reflected)", reflected, 10);
+	check(inside == 0, "far waves: none inside the quay", inside, 0);
+	auto [w2, f2] = run(true);
+	check(w2.far_waves().height(40.0, -200.0, w2.time()) == w.far_waves().height(40.0, -200.0, w.time()), "far waves: bit-identical between runs");
+	delete f;
+	delete f2;
+}
+
+
+// MMG (step 9) on its own: KVLCC2 at full scale (L 320 m, B 58 m, d 20.8 m, 312 600 m^3,
+// x_G 11.2 m), 3-DOF equations of Yasukawa & Yoshimura (2015), RK4. Published: service speed
+// 15.5 kn at 1.78 rps; 35 deg turning advance ~3.1 L, tactical diameter ~3.3 L; 10/10
+// zig-zag first overshoot ~8 deg.
+struct Mmg3 {
+	double x = 0, y = 0, psi = 0, u = 0, v = 0, r = 0; // y: starboard, psi: bow to starboard
+};
+
+struct MmgShip {
+	MmgCoefficients c;
+	double L = 320.0, d = 20.8, rho = 1025.0;
+	double m = 1025.0 * 312600.0, xg = 11.2, izg = 0.0;
+	double mx = 0, my = 0, jz = 0;
+	MmgShip() {
+		izg = m * (0.25 * L) * (0.25 * L);
+		mmg_added_mass(c, L, d, rho, mx, my, jz);
+	}
+	void deriv(const Mmg3 &s, double rpm, double rudder, Mmg3 &ds) const {
+		MmgInput in;
+		in.u = s.u;
+		in.v = s.v;
+		in.r = s.r;
+		in.rpm = rpm;
+		in.rudder = rudder;
+		in.length = L;
+		in.draft = d;
+		const MmgOutput f = mmg_forces(c, in);
+		// (m + mx) u' - (m + my) v r - xG m r^2 = X
+		// (m + my) v' + (m + mx) u r + xG m r' = Y
+		// (IzG + xG^2 m + Jz) r' + xG m (v' + u r) = N
+		const double a11 = m + my, a12 = xg * m, a21 = xg * m, a22 = izg + xg * xg * m + jz;
+		const double b1 = f.Y - (m + mx) * s.u * s.r;
+		const double b2 = f.N - xg * m * s.u * s.r;
+		const double det = a11 * a22 - a12 * a21;
+		ds.u = (f.X + (m + my) * s.v * s.r + xg * m * s.r * s.r) / (m + mx);
+		ds.v = (b1 * a22 - a12 * b2) / det;
+		ds.r = (a11 * b2 - a21 * b1) / det;
+		ds.x = s.u * std::cos(s.psi) - s.v * std::sin(s.psi);
+		ds.y = s.u * std::sin(s.psi) + s.v * std::cos(s.psi);
+		ds.psi = s.r;
+	}
+	void step(Mmg3 &s, double rpm, double rudder, double h) const {
+		Mmg3 k1, k2, k3, k4, t;
+		auto add = [](const Mmg3 &a, const Mmg3 &b, double f) {
+			Mmg3 o;
+			o.x = a.x + f * b.x;
+			o.y = a.y + f * b.y;
+			o.psi = a.psi + f * b.psi;
+			o.u = a.u + f * b.u;
+			o.v = a.v + f * b.v;
+			o.r = a.r + f * b.r;
+			return o;
+		};
+		deriv(s, rpm, rudder, k1);
+		deriv(add(s, k1, 0.5 * h), rpm, rudder, k2);
+		deriv(add(s, k2, 0.5 * h), rpm, rudder, k3);
+		deriv(add(s, k3, h), rpm, rudder, k4);
+		t = add(s, k1, h / 6.0);
+		t = add(t, k2, h / 3.0);
+		t = add(t, k3, h / 3.0);
+		s = add(t, k4, h / 6.0);
+	}
+};
+
+void test_mmg_kvlcc2() {
+	const MmgShip ship;
+	const double rpm = 1.78 * 60.0, h = 0.5, deg = M_PI / 180.0;
+	// Self-propulsion: steady speed at the service rpm.
+	Mmg3 s;
+	s.u = 7.0;
+	for (int i = 0; i < 4000; ++i) {
+		ship.step(s, rpm, 0.0, h);
+	}
+	const double service = 15.5 * 0.5144;
+	std::printf("INFO MMG KVLCC2: steady %.2f m/s at 1.78 rps (service speed %.2f)\n", s.u, service);
+	check(std::abs(s.u / service - 1.0) < 0.1, "MMG: KVLCC2 self-propulsion speed at 1.78 rps (m/s)", s.u, service);
+
+	// Turning circle, 35 deg to starboard at 2.32 deg/s from steady approach.
+	Mmg3 t = s;
+	t.x = t.y = t.psi = 0.0;
+	double rudder = 0.0, advance = 0.0, tactical = 0.0;
+	for (int i = 0; i < 4000 && t.psi < M_PI * 1.01; ++i) {
+		rudder = std::min(35.0 * deg, rudder + 2.32 * deg * h);
+		ship.step(t, rpm, rudder, h);
+		if (advance == 0.0 && t.psi >= 0.5 * M_PI) {
+			advance = t.x;
+		}
+		if (t.psi >= M_PI) {
+			tactical = t.y;
+		}
+	}
+	std::printf("INFO MMG KVLCC2 35 deg turn: advance %.2f L, tactical diameter %.2f L\n", advance / ship.L, tactical / ship.L);
+	check(advance / ship.L > 2.7 && advance / ship.L < 3.6 && tactical / ship.L > 2.8 && tactical / ship.L < 3.9,
+			"MMG: KVLCC2 35 deg turning circle (advance / L ~3.1)", advance / ship.L, 3.1);
+
+	// 10/10 zig-zag.
+	Mmg3 z = s;
+	z.x = z.y = z.psi = 0.0;
+	double target = 10.0 * deg, overshoot1 = -1.0;
+	rudder = 0.0;
+	int switches = 0;
+	double peak = 0.0;
+	for (int i = 0; i < 4000 && switches < 2; ++i) {
+		rudder += std::clamp(target - rudder, -2.32 * deg * h, 2.32 * deg * h);
+		ship.step(z, rpm, rudder, h);
+		if (switches == 1) {
+			peak = std::max(peak, z.psi / deg - 10.0);
+		}
+		if ((target > 0 && z.psi >= 10.0 * deg) || (target < 0 && z.psi <= -10.0 * deg)) {
+			target = -target;
+			if (++switches == 2) {
+				overshoot1 = peak;
+			}
+		}
+	}
+	std::printf("INFO MMG KVLCC2 10/10 zig-zag: first overshoot %.1f deg\n", overshoot1);
+	check(overshoot1 > 4.0 && overshoot1 < 12.0, "MMG: KVLCC2 10/10 zig-zag first overshoot (deg, published ~8)", overshoot1, 8.0);
+}
+
+
+// MMG in the full 6-DOF physics (step 9): the 60 m test ship under its own propeller and
+// rudder, triangle buoyancy for heave/roll/pitch.
+void test_mmg_in_world() {
+	auto make = []() {
+		World w;
+		const HullMesh hull = make_ship_hull(ShipHullShape());
+		const double mass = RHO * displaced_volume_at_draft(hull, 3.5);
+		w.add_hull_body(hull, mass, { 0, 4.5, 1.0 }, { 15, 15.6, 4.56 }, { 0, -3.5, 0 }, 0.0);
+		w.enable_mmg(0, 3.5);
+		w.body(0).propulsion.rpm_target = w.body(0).propulsion.max_rpm;
+		return w;
+	};
+	World w = make();
+	for (int i = 0; i < 120 * 150; ++i) {
+		w.step();
+	}
+	const HullBody &b = w.body(0);
+	const double speed = length(b.state.velocity);
+	// Heading, bow to starboard positive: forward is -(rotation column z).
+	const double yaw = std::atan2(-b.rotation().m[0][2], b.rotation().m[2][2]) * 180.0 / M_PI;
+	const double fr = speed / std::sqrt(G * b.hull_length);
+	std::printf("INFO MMG ship: %.2f m/s (Fr %.2f) at %.0f rpm, thrust %.0f kN, heading drift %.3f deg\n", speed, fr, b.propulsion.rpm,
+			b.propulsion.last.thrust / 1e3, yaw);
+	check(fr > 0.12 && fr < 0.3, "MMG ship: full ahead reaches a service Froude number", fr, 0.2);
+	check(std::abs(yaw) < 0.5 && std::abs(b.propulsion.v) < 0.05, "MMG ship: holds a straight course with the rudder amidships (deg)", yaw, 0.5);
+
+	// Hard to starboard: a steady turn, upright.
+	World t = w;
+	t.body(0).propulsion.rudder_target = t.body(0).propulsion.max_rudder;
+	const Vec3 start = t.body(0).state.centre_of_mass;
+	double max_heel = 0.0, advance = 0.0, tactical = 0.0, heading = 0.0, last = 0.0, turn_heel = 0.0;
+	for (int i = 0; i < 120 * 400 && heading < 180.0; ++i) {
+		t.step();
+		const Mat3 r = t.body(0).rotation();
+		double hd = std::atan2(-r.m[0][2], r.m[2][2]) * 180.0 / M_PI; // bow to starboard positive
+		if (hd < last - 180.0) {
+			hd += 360.0;
+		}
+		heading = std::max(heading, hd);
+		last = hd;
+		const Vec3 p = t.body(0).state.centre_of_mass - start;
+		if (advance == 0.0 && heading >= 90.0) {
+			advance = -p.z;
+		}
+		if (heading >= 180.0) {
+			tactical = p.x;
+		}
+		max_heel = std::max(max_heel, std::abs(heel_deg(t.body(0))));
+		if (heading > 120.0 && heading < 170.0) {
+			turn_heel = heel_deg(t.body(0)); // steady turn
+		}
+	}
+	const double L = t.body(0).hull_length;
+	std::printf("INFO MMG ship 35 deg turn: advance %.2f L, tactical diameter %.2f L, max heel %.1f deg, steady heel %.2f deg\n", advance / L, tactical / L, max_heel, turn_heel);
+	check(advance / L > 2.0 && advance / L < 5.0 && tactical / L > 2.0 && tactical / L < 5.5, "MMG ship: 35 deg turning circle (advance / L)", advance / L, 3.0);
+	check(max_heel < 15.0, "MMG ship: stays upright in the turn (deg)", max_heel, 15.0);
+	// Steady turn: outward heel tan(phi) = V^2 (KG - T/2) / (g R GM); ~1-3 deg here. The heel
+	// sign: turning to starboard, a ship heels to port.
+	check(std::abs(turn_heel) > 0.5 && std::abs(turn_heel) < 6.0, "MMG ship: heels outward in a steady turn (deg)", turn_heel, 2.0);
+
+	World a = make(), c = make();
+	for (int i = 0; i < 1200; ++i) {
+		a.body(0).propulsion.rudder_target = (i / 400) % 2 ? 0.3 : -0.3;
+		c.body(0).propulsion.rudder_target = (i / 400) % 2 ? 0.3 : -0.3;
+		a.step();
+		c.step();
+	}
+	check(same_state(a.body(0).state, c.body(0).state), "MMG ship: bit-identical between runs");
+}
+
+
+// Harbour work (step 9): mooring lines, tugs, quay and seabed contact.
+void test_harbour() {
+	auto ship = [](double depth_m) {
+		World w;
+		const HullMesh hull = make_ship_hull(ShipHullShape());
+		const double mass = RHO * displaced_volume_at_draft(hull, 3.5);
+		w.add_hull_body(hull, mass, { 0, 4.5, 1.0 }, { 15, 15.6, 4.56 }, { 0, -3.5, 0 }, 0.0);
+		w.enable_mmg(0, 3.5);
+		auto *f = new marisim::ocean::ObstacleField();
+		f->init(-150.0, -150.0, 1.0, 300, 300, depth_m);
+		f->finalize();
+		w.obstacles = f;
+		return w;
+	};
+	// A line from the bow to a bollard ahead holds the ship against a 50 kN push astern.
+	{
+		World w = ship(30.0);
+		MooringLine l;
+		l.body = 0;
+		l.fairlead_hull = { 0.0, 7.0, -29.0 };
+		l.bollard = { 0.0, 2.0, -45.0 };
+		l.rest_length = 15.0;
+		w.lines.push_back(l);
+		w.body(0).external_force_hull = { 0.0, 0.0, 5.0e4 };
+		w.body(0).external_point_hull = { 0.0, 3.0, 0.0 };
+		// A moored ship is lightly damped (surge period ~25 s): average over the last minute.
+		double horizontal = 0.0;
+		int samples = 0;
+		for (int i = 0; i < 120 * 400; ++i) {
+			w.step();
+			if (i >= 120 * 340) {
+				const MooringLine &m = w.lines[0];
+				const Vec3 f = w.body(0).hull_origin() + w.body(0).rotation() * m.fairlead_hull;
+				horizontal += m.tension * std::hypot(m.bollard.x - f.x, m.bollard.z - f.z) / m.length;
+				++samples;
+			}
+		}
+		horizontal /= samples;
+		std::printf("INFO mooring: mean horizontal tension %.1f kN\n", horizontal / 1e3);
+		check(std::abs(horizontal / 5.0e4 - 1.0) < 0.05, "mooring: a line holds a 50 kN push (horizontal tension / push)", horizontal / 5.0e4, 1.0);
+		w.body(0).external_force_hull = { 0.0, 0.0, 1.0e6 };
+		for (int i = 0; i < 120 * 20; ++i) {
+			w.step();
+		}
+		check(w.lines[0].parted, "mooring: a line parts above its breaking load");
+		delete w.obstacles;
+	}
+	// A tug pushing to starboard at full bollard pull, ramped at its rate.
+	{
+		World w = ship(30.0);
+		Tug t;
+		t.body = 0;
+		t.point_hull = { -6.0, 3.0, 0.0 };
+		t.command = 1.0;
+		t.command_direction = 0.0; // +x (starboard)
+		w.tugs.push_back(t);
+		for (int i = 0; i < 120 * 3; ++i) {
+			w.step();
+		}
+		const double ramp = w.tugs[0].force;
+		for (int i = 0; i < 120 * 10; ++i) {
+			w.step();
+		}
+		check(std::abs(ramp - 3.0 * 5.0e4) < 1.0 && std::abs(w.tugs[0].force - 3.0e5) < 1.0, "tug: thrust ramps at its rate to its bollard pull (N)", ramp, 1.5e5);
+		check(w.body(0).state.velocity.x > 0.1, "tug: pushes the ship sideways (m/s)", w.body(0).state.velocity.x, 0.1);
+		delete w.obstacles;
+	}
+	// The tug pins the ship against a fendered quay 20 m to starboard: it stops there.
+	{
+		World w = ship(30.0);
+		auto *f = const_cast<marisim::ocean::ObstacleField *>(w.obstacles);
+		f->add_polygon({ 20, -150, 150, -150, 150, 150, 20, 150 }, 1, 2.0);
+		f->finalize();
+		Tug t;
+		t.body = 0;
+		t.point_hull = { -6.0, 3.0, 0.0 };
+		t.command = 1.0;
+		t.command_direction = 0.0;
+		w.tugs.push_back(t);
+		double deepest = 0.0;
+		for (int i = 0; i < 120 * 120; ++i) {
+			w.step();
+			deepest = std::max(deepest, w.last_penetration);
+		}
+		Vec3 lo, hi;
+		w.body(0).hull.bounds(lo, hi);
+		const double side = w.body(0).state.centre_of_mass.x + 0.5 * (hi.x - lo.x);
+		std::printf("INFO quay: ship side at x = %.2f m (quay face 20), deepest contact %.3f m, speed %.3f m/s\n", side, deepest,
+				length(w.body(0).state.velocity));
+		// Driven in at ~0.8 m/s (4x a real berthing speed) the fenders take ~1 m; then the full
+		// tug push holds the ship against them with a small steady deflection.
+		check(deepest < 1.5 && side > 19.0 && side < 20.7 && length(w.body(0).state.velocity) < 0.05,
+				"quay: a ship pushed alongside comes to rest on its fenders (steady side, m)", side, 20.7);
+		delete w.obstacles;
+	}
+	// Grounding: 3.5 m draft in 2.5 m of water rests on the seabed, no deeper than it can sink.
+	{
+		World w = ship(2.5);
+		for (int i = 0; i < 120 * 30; ++i) {
+			w.step();
+		}
+		const double keel = w.body(0).hull_origin().y;
+		std::printf("INFO grounding: keel at %.2f m (seabed -2.5)\n", keel);
+		check(keel > -2.9 && keel < -2.3, "grounding: a ship in shallower water than its draft sits on the bottom (keel m)", keel, -2.5);
+		delete w.obstacles;
+	}
+}
+
 int main() {
+	test_mmg_kvlcc2();
 	test_hull_meshes();
 	test_hydrostatics_vs_voxels();
 	test_equilibrium_draft();
@@ -574,6 +1035,10 @@ int main() {
 	test_estimate_loading();
 	test_thrust_and_wake_in_world();
 	test_waves_determinism_and_translation();
+	test_turbulence_sources();
+	test_far_waves();
+	test_mmg_in_world();
+	test_harbour();
 	std::printf("%s (%d failure%s)\n", failures ? "FAILED" : "OK", failures, failures == 1 ? "" : "s");
 	return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

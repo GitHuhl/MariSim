@@ -4,6 +4,8 @@
 #include "wake_wave_sim.h"
 
 #include <godot_cpp/core/class_db.hpp>
+
+#include <algorithm>
 #include <godot_cpp/core/error_macros.hpp>
 #include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/variant/basis.hpp>
@@ -100,6 +102,25 @@ void SimWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_body_wake_arrays", "id"), &SimWorld::get_body_wake_arrays);
 	ClassDB::bind_method(D_METHOD("set_body_wake", "id", "start_width", "spread", "max_age"), &SimWorld::set_body_wake);
 	ClassDB::bind_method(D_METHOD("get_body_pressure_patch", "id", "cell"), &SimWorld::get_body_pressure_patch);
+	ClassDB::bind_method(D_METHOD("get_body_wake_sources", "id", "cell"), &SimWorld::get_body_wake_sources);
+	ClassDB::bind_method(D_METHOD("set_body_effects", "id", "settings"), &SimWorld::set_body_effects);
+	ClassDB::bind_method(D_METHOD("get_spray_buffer", "capacity"), &SimWorld::get_spray_buffer);
+	ClassDB::bind_method(D_METHOD("get_spray_count"), &SimWorld::get_spray_count);
+	ClassDB::bind_method(D_METHOD("set_obstacles", "obstacles"), &SimWorld::set_obstacles);
+	ClassDB::bind_method(D_METHOD("add_mooring_line", "id", "fairlead", "bollard", "rest_length", "settings"), &SimWorld::add_mooring_line, DEFVAL(-1.0), DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("set_mooring_winch", "line", "target_length"), &SimWorld::set_mooring_winch);
+	ClassDB::bind_method(D_METHOD("release_mooring_line", "line"), &SimWorld::release_mooring_line);
+	ClassDB::bind_method(D_METHOD("get_mooring_lines"), &SimWorld::get_mooring_lines);
+	ClassDB::bind_method(D_METHOD("add_tug", "id", "point", "max_force"), &SimWorld::add_tug, DEFVAL(3.0e5));
+	ClassDB::bind_method(D_METHOD("set_tug", "tug", "command", "direction"), &SimWorld::set_tug);
+	ClassDB::bind_method(D_METHOD("get_tugs"), &SimWorld::get_tugs);
+	ClassDB::bind_method(D_METHOD("get_contact_depth"), &SimWorld::get_contact_depth);
+	ClassDB::bind_method(D_METHOD("enable_body_propulsion", "id", "settings"), &SimWorld::enable_body_propulsion, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("set_body_controls", "id", "throttle", "helm"), &SimWorld::set_body_controls);
+	ClassDB::bind_method(D_METHOD("get_far_wave_buffer", "capacity"), &SimWorld::get_far_wave_buffer);
+	ClassDB::bind_method(D_METHOD("get_far_wave_count"), &SimWorld::get_far_wave_count);
+	ClassDB::bind_method(D_METHOD("get_far_wave_height", "x", "z"), &SimWorld::get_far_wave_height);
+	ClassDB::bind_method(D_METHOD("get_far_wave_stats"), &SimWorld::get_far_wave_stats);
 }
 
 void SimWorld::set_fixed_dt(double dt) {
@@ -246,6 +267,15 @@ Dictionary SimWorld::get_body_state(int id) const {
 	d["hydro_force"] = Vector3(b.last.force.x, b.last.force.y, b.last.force.z);
 	d["wetted_area"] = b.last.wetted_area;
 	d["mass"] = b.mass;
+	if (b.propulsion.enabled) {
+		const ph::Propulsion &p = b.propulsion;
+		d["rpm"] = p.rpm;
+		d["rudder_deg"] = p.rudder * 180.0 / M_PI;
+		d["thrust"] = p.last.thrust;
+		d["surge"] = p.u; // m/s through the water
+		d["sway"] = p.v; // m/s, + starboard
+		d["yaw_rate_deg"] = p.r * 180.0 / M_PI; // + bow to starboard
+	}
 	return d;
 }
 
@@ -412,4 +442,291 @@ Dictionary SimWorld::get_body_pressure_patch(int id, double cell) const {
 	ERR_FAIL_INDEX_V(id, world.body_count(), Dictionary());
 	ERR_FAIL_COND_V_MSG(cell <= 0.0, Dictionary(), "cell must be positive.");
 	return WakeWaveSim::from_patch(ph::hull_pressure_patch(world.body(id), cell));
+}
+
+Dictionary SimWorld::get_body_wake_sources(int id, double cell) const {
+	ERR_FAIL_INDEX_V(id, world.body_count(), Dictionary());
+	ERR_FAIL_COND_V_MSG(cell <= 0.0, Dictionary(), "cell must be positive.");
+	const ph::HullBody &b = world.body(id);
+	const marisim::ocean::PressurePatch p = ph::hull_pressure_patch(b, cell);
+	float deepest = 0.0f;
+	for (float v : p.depth) {
+		deepest = std::max(deepest, v);
+	}
+	Dictionary d;
+	marisim::ocean::PressurePatch src = marisim::ocean::smooth_patch(p, b.wave_source_smoothing * deepest, cell);
+	for (float &v : src.depth) {
+		v *= float(b.wave_amplitude);
+	}
+	d["pressure"] = WakeWaveSim::from_patch(src);
+	d["turbulence"] = WakeWaveSim::from_turbulence_patch(ph::hull_turbulence_patch(b, cell, p));
+	return d;
+}
+
+void SimWorld::set_body_effects(int id, const Dictionary &s) {
+	ERR_FAIL_INDEX(id, world.body_count());
+	ph::HullBody &b = world.body(id);
+	ph::TurbulenceSourceSettings &t = b.turbulence;
+	t.prop_diameter = double(s.get("prop_diameter", t.prop_diameter));
+	t.wake_fraction = double(s.get("wake_fraction", t.wake_fraction));
+	t.bow_foam = double(s.get("bow_foam", t.bow_foam));
+	t.stern_foam = double(s.get("stern_foam", t.stern_foam));
+	t.side_foam = double(s.get("side_foam", t.side_foam));
+	t.prop_foam = double(s.get("prop_foam", t.prop_foam));
+	b.wave_source_smoothing = double(s.get("wave_source_smoothing", b.wave_source_smoothing));
+	b.wave_amplitude = double(s.get("wave_amplitude", b.wave_amplitude));
+	ph::SpraySettings &p = b.spray;
+	p.enabled = bool(s.get("spray", p.enabled));
+	b.far_waves = bool(s.get("far_waves", b.far_waves));
+	p.threshold_speed = double(s.get("spray_threshold", p.threshold_speed));
+	p.rate = double(s.get("spray_rate", p.rate));
+	p.plunge = double(s.get("spray_plunge", p.plunge));
+}
+
+PackedFloat32Array SimWorld::get_spray_buffer(int capacity) const {
+	PackedFloat32Array out;
+	ERR_FAIL_COND_V(capacity < 0, out);
+	out.resize(int64_t(capacity) * 16);
+	float *w = out.ptrw();
+	std::fill(w, w + out.size(), 0.0f);
+	const ph::SprayField &f = world.spray();
+	const double t = render_time();
+	int k = 0;
+	for (const ph::SprayParticle &q : f.particles()) {
+		if (k >= capacity) {
+			break;
+		}
+		const double age = t - q.t0;
+		if (age < 0.0 || age >= q.life) {
+			continue;
+		}
+		const ph::Vec3 p = f.position(q, t) - world.origin;
+		float *o = w + int64_t(k) * 16;
+		// Rows of the 3x4 transform: uniform scale = size.
+		o[0] = float(q.size);
+		o[3] = float(p.x);
+		o[5] = float(q.size);
+		o[7] = float(p.y);
+		o[10] = float(q.size);
+		o[11] = float(p.z);
+		o[12] = float(age / q.life);
+		o[13] = float(q.size);
+		o[15] = 1.0f;
+		++k;
+	}
+	return out;
+}
+
+int SimWorld::get_spray_count() const {
+	return int(world.spray().particles().size());
+}
+
+void SimWorld::set_obstacles(const Ref<WakeObstacles> &o) {
+	ERR_FAIL_COND_MSG(o.is_valid() && !o->get_field().finalized(), "SimWorld: finalize() the obstacles first.");
+	obstacles = o;
+	world.obstacles = o.is_valid() ? &o->get_field() : nullptr;
+}
+
+PackedFloat32Array SimWorld::get_far_wave_buffer(int capacity) const {
+	PackedFloat32Array out;
+	ERR_FAIL_COND_V(capacity < 0, out);
+	out.resize(int64_t(capacity) * 16);
+	float *w = out.ptrw();
+	std::fill(w, w + out.size(), 0.0f);
+	const marisim::ocean::WaveParticleField &f = world.far_waves();
+	const double t = render_time();
+	int k = 0;
+	for (const marisim::ocean::WaveParticle &p : f.particles()) {
+		if (k >= capacity) {
+			break;
+		}
+		if (t < p.t0) {
+			continue;
+		}
+		double cx, cz;
+		f.centre(p, t, cx, cz);
+		const double across = 8.0 * 0.5 * f.front_width(p, t), along = 8.0 * p.length;
+		float *o = w + int64_t(k) * 16;
+		// Rows of the 3x4 transform; columns: x = across (-dz, dx), y = up, z = along (dx, dz).
+		o[0] = float(-p.dz * across);
+		o[1] = 0.0f;
+		o[2] = float(p.dx * along);
+		o[3] = float(cx - world.origin.x);
+		o[4] = 0.0f;
+		o[5] = 1.0f;
+		o[6] = 0.0f;
+		o[7] = 0.0f;
+		o[8] = float(p.dx * across);
+		o[9] = 0.0f;
+		o[10] = float(p.dz * along);
+		o[11] = float(cz - world.origin.z);
+		o[12] = float(f.amplitude(p, t));
+		o[13] = float(2.0 * M_PI / p.wavelength);
+		o[14] = float(std::remainder(f.phase_at_centre(p, t), 2.0 * M_PI));
+		o[15] = 0.0f;
+		++k;
+	}
+	return out;
+}
+
+int SimWorld::get_far_wave_count() const {
+	return int(world.far_waves().particles().size());
+}
+
+double SimWorld::get_far_wave_height(double x, double z) const {
+	return world.far_waves().height(x, z, render_time());
+}
+
+Dictionary SimWorld::get_far_wave_stats() const {
+	Dictionary d;
+	int reflected = 0, generation = 0;
+	for (const marisim::ocean::WaveParticle &p : world.far_waves().particles()) {
+		reflected += p.bounces > 0 ? 1 : 0;
+		generation = std::max(generation, p.generation);
+	}
+	d["count"] = int(world.far_waves().particles().size());
+	d["reflected"] = reflected;
+	d["max_generation"] = generation;
+	return d;
+}
+
+void SimWorld::enable_body_propulsion(int id, const Dictionary &s) {
+	ERR_FAIL_INDEX(id, world.body_count());
+	ph::HullBody &b = world.body(id);
+	double immersion = 0.0;
+	for (double d : b.workspace.depth) {
+		immersion = std::max(immersion, d);
+	}
+	const double draft = double(s.get("draft", immersion > 0.0 ? immersion : 0.5 * b.hull_depth));
+	ph::MmgCoefficients &c = b.propulsion.coefficients;
+	if (s.has("prop_diameter")) {
+		c.prop_diameter = double(s["prop_diameter"]) / b.hull_length;
+	}
+	if (s.has("rudder_area")) {
+		c.rudder_area = double(s["rudder_area"]) / (b.hull_length * draft);
+	}
+	// MMG coefficient overrides by name ([manoeuvring] in a vessel pack).
+	const Dictionary coeffs = s.get("coefficients", Dictionary());
+	struct Named {
+		const char *name;
+		double *value;
+	};
+	const Named table[] = { { "R0", &c.R0 }, { "Xvv", &c.Xvv }, { "Xvr", &c.Xvr }, { "Xrr", &c.Xrr }, { "Xvvvv", &c.Xvvvv }, { "Yv", &c.Yv },
+		{ "Yr", &c.Yr }, { "Yvvv", &c.Yvvv }, { "Yvvr", &c.Yvvr }, { "Yvrr", &c.Yvrr }, { "Yrrr", &c.Yrrr }, { "Nv", &c.Nv }, { "Nr", &c.Nr },
+		{ "Nvvv", &c.Nvvv }, { "Nvvr", &c.Nvvr }, { "Nvrr", &c.Nvrr }, { "Nrrr", &c.Nrrr }, { "mx", &c.mx }, { "my", &c.my }, { "Jz", &c.Jz },
+		{ "tP", &c.tP }, { "wP0", &c.wP0 }, { "k0", &c.k0 }, { "k1", &c.k1 }, { "k2", &c.k2 }, { "xP", &c.xP }, { "tR", &c.tR }, { "aH", &c.aH },
+		{ "xH", &c.xH }, { "epsilon", &c.epsilon }, { "kappa", &c.kappa }, { "lR", &c.lR }, { "gamma_neg", &c.gamma_neg },
+		{ "gamma_pos", &c.gamma_pos }, { "xR", &c.xR }, { "aspect", &c.aspect } };
+	const Array keys = coeffs.keys();
+	for (int64_t k = 0; k < keys.size(); ++k) {
+		const String key = keys[k];
+		bool known = false;
+		for (const Named &n : table) {
+			if (key == n.name) {
+				*n.value = double(coeffs[key]);
+				known = true;
+			}
+		}
+		ERR_CONTINUE_MSG(!known, "SimWorld: unknown MMG coefficient '" + key + "'.");
+	}
+	world.enable_mmg(id, draft, double(s.get("max_rpm", 0.0)));
+	ph::Propulsion &p = b.propulsion;
+	p.rpm_rate = double(s.get("rpm_rate", p.rpm_rate));
+	p.max_rudder = double(s.get("max_rudder_deg", p.max_rudder * 180.0 / M_PI)) * M_PI / 180.0;
+	p.rudder_rate = double(s.get("rudder_rate_deg", p.rudder_rate * 180.0 / M_PI)) * M_PI / 180.0;
+}
+
+void SimWorld::set_body_controls(int id, double throttle, double helm) {
+	ERR_FAIL_INDEX(id, world.body_count());
+	ph::Propulsion &p = world.body(id).propulsion;
+	ERR_FAIL_COND_MSG(!p.enabled, "SimWorld: enable_body_propulsion() first.");
+	p.rpm_target = std::clamp(throttle, -1.0, 1.0) * p.max_rpm;
+	p.rudder_target = std::clamp(helm, -1.0, 1.0) * p.max_rudder;
+}
+
+int SimWorld::add_mooring_line(int id, const Vector3 &fairlead, const PackedFloat64Array &bollard, double rest_length, const Dictionary &s) {
+	ERR_FAIL_INDEX_V(id, world.body_count(), -1);
+	ERR_FAIL_COND_V_MSG(bollard.size() != 3, -1, "bollard: world x, y, z (PackedFloat64Array).");
+	ph::MooringLine l;
+	l.body = id;
+	l.fairlead_hull = { fairlead.x, fairlead.y, fairlead.z };
+	l.bollard = { bollard[0], bollard[1], bollard[2] };
+	const ph::HullBody &b = world.body(id);
+	const ph::Vec3 f = b.hull_origin() + b.rotation() * l.fairlead_hull;
+	l.length = ph::length(l.bollard - f);
+	l.rest_length = rest_length >= 0.0 ? rest_length : l.length;
+	l.stiffness = double(s.get("stiffness", l.stiffness));
+	l.damping = double(s.get("damping", l.damping));
+	l.breaking_load = double(s.get("breaking_load", l.breaking_load));
+	l.winch_rate = double(s.get("winch_rate", l.winch_rate));
+	world.lines.push_back(l);
+	return int(world.lines.size()) - 1;
+}
+
+void SimWorld::set_mooring_winch(int line, double target_length) {
+	ERR_FAIL_INDEX(line, int(world.lines.size()));
+	world.lines[line].winch_target = target_length;
+}
+
+void SimWorld::release_mooring_line(int line) {
+	ERR_FAIL_INDEX(line, int(world.lines.size()));
+	// Let go: infinitely slack (kept in the list so indices stay valid).
+	world.lines[line].rest_length = 1e9;
+	world.lines[line].winch_target = -1.0;
+}
+
+Array SimWorld::get_mooring_lines() const {
+	Array out;
+	for (const ph::MooringLine &l : world.lines) {
+		Dictionary d;
+		d["body"] = l.body;
+		const ph::HullBody &b = world.body(l.body);
+		const ph::Vec3 f = b.hull_origin() + b.rotation() * l.fairlead_hull - world.origin;
+		const ph::Vec3 p = l.bollard - world.origin;
+		d["fairlead"] = Vector3(f.x, f.y, f.z);
+		d["bollard"] = Vector3(p.x, p.y, p.z);
+		d["tension"] = l.tension;
+		d["length"] = l.length;
+		d["rest_length"] = l.rest_length;
+		d["parted"] = l.parted;
+		d["released"] = l.rest_length >= 1e8;
+		out.push_back(d);
+	}
+	return out;
+}
+
+int SimWorld::add_tug(int id, const Vector3 &point, double max_force) {
+	ERR_FAIL_INDEX_V(id, world.body_count(), -1);
+	ph::Tug t;
+	t.body = id;
+	t.point_hull = { point.x, point.y, point.z };
+	t.max_force = max_force;
+	t.force_rate = max_force / 6.0;
+	world.tugs.push_back(t);
+	return int(world.tugs.size()) - 1;
+}
+
+void SimWorld::set_tug(int tug, double command, double direction) {
+	ERR_FAIL_INDEX(tug, int(world.tugs.size()));
+	world.tugs[tug].command = command;
+	world.tugs[tug].command_direction = direction;
+}
+
+Array SimWorld::get_tugs() const {
+	Array out;
+	for (const ph::Tug &t : world.tugs) {
+		Dictionary d;
+		d["body"] = t.body;
+		const ph::HullBody &b = world.body(t.body);
+		const ph::Vec3 p = b.hull_origin() + b.rotation() * t.point_hull - world.origin;
+		d["point"] = Vector3(p.x, p.y, p.z);
+		d["force"] = t.force;
+		d["direction"] = t.direction;
+		out.push_back(d);
+	}
+	return out;
+}
+
+double SimWorld::get_contact_depth() const {
+	return world.last_penetration;
 }

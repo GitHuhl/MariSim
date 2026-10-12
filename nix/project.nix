@@ -65,7 +65,8 @@ let
   # the floating-hull scene (which asserts the ship floats) and the wake scene
   # (which checks the wake mask against the ribbon model), runs the vessel-pack
   # checker, the vessel-pack scene, the GPU ship-wave test and the ship-wave scene
-  # (which checks a real ship's Kelvin wake), writing frames to
+  # (which checks a real ship's Kelvin and turbulent wake), the obstacle GPU test and
+  # the harbour scene (quay reflects, beach absorbs), writing frames to
   # $MARISIM_SMOKE_OUT (default ./smoke-out). Fails on any
   # script/shader/engine error. If native/bin has no library yet, the
   # Nix-built one is installed there (a local scons build is never replaced).
@@ -142,6 +143,19 @@ let
       mkdir -p "$out/ship_waves"
       gd --resolution 1280x720 --fixed-fps 30 --quit-after 1000 \
         --write-movie "$out/ship_waves/frame.png" res://tests/ship_waves.tscn 2>&1 | tee -a "$log"
+
+      echo ">> ship waves with obstacles: GPU vs CPU, quay reflects, beach absorbs"
+      gd -s res://tests/obstacles_gpu.gd 2>&1 | tee -a "$log"
+
+      echo ">> far-field waves: wave particles off a quay, GPU map vs CPU -> $out/far_waves"
+      mkdir -p "$out/far_waves"
+      gd --resolution 1280x720 --fixed-fps 30 --quit-after 1000 \
+        --write-movie "$out/far_waves/frame.png" res://tests/far_waves.tscn 2>&1 | tee -a "$log"
+
+      echo ">> harbour scene: ship waves, surf and wake between a quay and a beach -> $out/harbour"
+      mkdir -p "$out/harbour"
+      gd --resolution 1280x720 --fixed-fps 30 --quit-after 1000 \
+        --write-movie "$out/harbour/frame.png" res://tests/harbour.tscn 2>&1 | tee -a "$log"
 
       # Ignored: the ambient audio loops' WAV playbacks are still referenced
       # when --quit-after exits on the dummy audio driver (exit-time only).

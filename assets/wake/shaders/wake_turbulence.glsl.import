@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://d0ddhkhs8xhu0"
+path="res://.godot/imported/wake_turbulence.glsl-dc2ab870647c3e13e5a84f2b02881b49.res"
+
+[deps]
+
+source_file="res://assets/wake/shaders/wake_turbulence.glsl"
+dest_files=["res://.godot/imported/wake_turbulence.glsl-dc2ab870647c3e13e5a84f2b02881b49.res"]
+
+[params]
+

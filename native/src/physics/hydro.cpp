@@ -44,6 +44,8 @@ void compute_hydro_forces(const HullMesh &hull, const BodyKinematics &body, cons
 	const size_t nv = hull.vertices.size();
 	const int nt = hull.triangle_count();
 	ws.world_vertices.resize(nv);
+	const bool rates = ws.has_previous && ws.depth.size() == nv && dt > 0.0;
+	ws.previous_depth.swap(ws.depth);
 	ws.depth.resize(nv);
 	if (ws.surface_cache.size() != 2 * nv) {
 		ws.surface_cache.assign(2 * nv, 0.0);
@@ -110,7 +112,8 @@ void compute_hydro_forces(const HullMesh &hull, const BodyKinematics &body, cons
 		out.hydrostatic_force += f_h;
 		out.hydrostatic_torque += tau_h;
 		if (wl_count == 2) {
-			out.waterline.push_back({ wl[0] + body.centre_of_mass, wl[1] + body.centre_of_mass, n });
+			const double rate = rates ? ((d[0] - ws.previous_depth[i0]) + (d[1] - ws.previous_depth[i1]) + (d[2] - ws.previous_depth[i2])) / (3.0 * dt) : 0.0;
+			out.waterline.push_back({ wl[0] + body.centre_of_mass, wl[1] + body.centre_of_mass, n, rate });
 		}
 		if (area <= 0.0) {
 			ws.swept_rate[t] = 0.0;
@@ -120,7 +123,10 @@ void compute_hydro_forces(const HullMesh &hull, const BodyKinematics &body, cons
 
 		// Velocity-dependent forces act at the centroid of the submerged part.
 		const Vec3 r = centroid_sum / area;
-		const Vec3 v = body.velocity + cross(body.angular_velocity, r);
+		Vec3 v = body.velocity + cross(body.angular_velocity, r);
+		if (!params.planar_motion_drag) {
+			v -= Vec3{ body.velocity.x, 0.0, body.velocity.z } + cross(Vec3{ 0.0, body.angular_velocity.y, 0.0 }, r);
+		}
 		const double speed = length(v);
 		Vec3 f;
 		if (speed > 1e-9) {

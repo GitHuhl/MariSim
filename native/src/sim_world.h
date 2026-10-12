@@ -2,6 +2,9 @@
 
 #include "physics/world.h"
 
+#include "wake_obstacles.h"
+
+#include <godot_cpp/classes/ref.hpp>
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
@@ -84,9 +87,58 @@ public:
 	void set_body_wake(int id, double start_width, double spread, double max_age);
 	// Ship-wave source: hull immersion depth on world cells of size `cell` (see WakeWaveSim).
 	godot::Dictionary get_body_pressure_patch(int id, double cell) const;
+	// Both ship-wave and turbulence sources on cells of size `cell`: {pressure: patch (low-passed,
+	// see wave_source_smoothing),
+	// turbulence: {x0, z0, width, height, data: PackedFloat32Array, 5 per cell}} (see
+	// physics/turbulence_source.h). Empty patches when out of the water.
+	godot::Dictionary get_body_wake_sources(int id, double cell) const;
+	// Effects tuning (any subset): prop_diameter, wake_fraction, bow_foam, stern_foam, side_foam,
+	// prop_foam, wave_source_smoothing, wave_amplitude, far_waves (bool), spray (bool), spray_threshold,
+	// spray_rate, spray_plunge.
+	void set_body_effects(int id, const godot::Dictionary &settings);
+	// Waterline spray as MultiMesh instance data (Transform3D + Color, 16 floats each) at the
+	// interpolated render time, render space; at most `capacity` instances, unused ones zero
+	// (scale 0). Color: (age / life, size, 0, 1).
+	godot::PackedFloat32Array get_spray_buffer(int capacity) const;
+	// Propulsion (step 9): MMG manoeuvring with a propeller and rudder. settings (all optional):
+	// draft (m, default: current immersion), max_rpm, rpm_rate (rpm/s), max_rudder_deg,
+	// rudder_rate_deg (deg/s), prop_diameter (m), rudder_area (m^2), coefficients (Dictionary of
+	// MMG coefficient overrides by name, see physics/mmg.h).
+	void enable_body_propulsion(int id, const godot::Dictionary &settings);
+	// Engine order -1 (full astern) .. 1 (full ahead) and helm -1 (hard to port) .. 1 (hard to
+	// starboard); the engine and steering gear follow at their rates.
+	void set_body_controls(int id, double throttle, double helm);
+	// Harbour work (step 9). Mooring lines from a hull-frame fairlead to a world bollard
+	// (x, y, z doubles); returns the line index. settings: stiffness, damping, breaking_load,
+	// winch_rate. rest_length < 0: the current distance (made fast as it lies).
+	int add_mooring_line(int id, const godot::Vector3 &fairlead, const godot::PackedFloat64Array &bollard, double rest_length,
+			const godot::Dictionary &settings);
+	void set_mooring_winch(int line, double target_length); // < 0: hold
+	void release_mooring_line(int line); // let go (it stays in the list, slack)
+	godot::Array get_mooring_lines() const; // per line: body, fairlead (render), bollard (render), tension, length, rest_length, parted, released
+	// Tugs: a thrust point on the hull; command 0..1 of max_force toward world direction
+	// (radians, atan2(z, x)).
+	int add_tug(int id, const godot::Vector3 &point, double max_force);
+	void set_tug(int tug, double command, double direction);
+	godot::Array get_tugs() const; // per tug: body, point (render), force, direction
+	// Contact (quays, fenders, seabed) with the obstacles; deepest penetration of the last step.
+	double get_contact_depth() const;
+	// Coastline/structures for far-field wave reflections (null: open sea).
+	void set_obstacles(const godot::Ref<WakeObstacles> &obstacles);
+	// Far-field Kelvin wave particles (step 8) as MultiMesh data (Transform3D + custom data,
+	// 16 floats each; PlaneMesh 1 x 1 instances): basis x = across x 8 sigma_w, z = along x
+	// 8 sigma_l, origin = packet centre (render space, interpolated time); custom = (amplitude,
+	// wavenumber, phase at centre, 0). Unused instances zero.
+	godot::PackedFloat32Array get_far_wave_buffer(int capacity) const;
+	int get_far_wave_count() const;
+	double get_far_wave_height(double x, double z) const; // CPU sum at the interpolated time
+	godot::Dictionary get_far_wave_stats() const; // count, reflected, max_generation
+	int get_spray_count() const;
 
 private:
 	marisim::physics::World world;
 	marisim::ocean::WaveField::Settings ocean_settings;
 	double ocean_depth = 20.0;
+	godot::Ref<WakeObstacles> obstacles;
+	double render_time() const { return world.time() - world.fixed_dt() * (1.0 - world.interpolation_alpha()); }
 };

@@ -8,9 +8,14 @@
 // results. Pure C++.
 
 #include "../ocean/wake_sim.h"
+#include "../ocean/wave_particles.h"
 #include "../ocean/wave_field.h"
 #include "hull.h"
+#include "harbour.h"
 #include "hydro.h"
+#include "mmg.h"
+#include "spray.h"
+#include "turbulence_source.h"
 #include "wake.h"
 
 #include <cstdint>
@@ -23,6 +28,22 @@ struct BodyState {
 	Quat orientation; // hull frame -> world
 	Vec3 velocity;
 	Vec3 angular_momentum; // world frame, about the centre of mass
+};
+
+// Propeller and rudder driven by the MMG manoeuvring model (step 9).
+struct Propulsion {
+	bool enabled = false;
+	MmgCoefficients coefficients;
+	double draft = 1.0; // m, design draft for the MMG scaling
+	double max_rpm = 120.0;
+	double rpm_rate = 20.0; // rpm/s the engine can change by
+	double max_rudder = 35.0 * M_PI / 180.0; // rad
+	double rudder_rate = 2.32 * M_PI / 180.0; // rad/s (IMO steering gear: 35 to -30 deg in 28 s)
+	double rpm = 0.0, rpm_target = 0.0;
+	double rudder = 0.0, rudder_target = 0.0;
+	double added_surge = 0.0, added_sway = 0.0, added_yaw = 0.0; // kg, kg, kg m^2
+	MmgOutput last; // forces of the last step
+	double u = 0.0, v = 0.0, r = 0.0; // last step's motion: surge, sway (stbd), yaw rate (bow to stbd)
 };
 
 struct HullBody {
@@ -39,6 +60,19 @@ struct HullBody {
 	Vec3 external_point_hull;
 
 	WakeTrail wake;
+	Propulsion propulsion;
+	TurbulenceSourceSettings turbulence;
+	// Ship-wave source low-pass: sigma = this x the hull's deepest immersion (see
+	// ocean::smooth_patch); 0 = the raw pressure patch.
+	double wave_source_smoothing = 0.3;
+	// Ship-wave amplitude scale, applied to the grid source and the far-field particles alike.
+	// A surface pressure patch of the full draft acts like a hovercraft, not a slender hull the
+	// water flows around: 0.4 brings a 56 m coaster's waves to the few tenths of a metre seen
+	// in practice (order of magnitude; tune against footage, docs/PLAN.md).
+	double wave_amplitude = 0.4;
+	bool far_waves = true; // emit Kelvin wave particles (step 8)
+	SpraySettings spray;
+	double spray_accumulator = 0.0;
 
 	BodyState state;
 	BodyState previous; // state one step earlier, for render interpolation
@@ -46,6 +80,9 @@ struct HullBody {
 	HydroResult last;
 	double hull_length = 1.0;
 	double hull_area = 1.0;
+	double hull_depth = 1.0; // keel to deck (hull bounds)
+	double hull_beam = 1.0;
+	Vec3 bow_point_hull; // stem at the waterline region (hull bounds: centreline, -z end)
 
 	Mat3 rotation() const { return state.orientation.to_mat3(); }
 	Vec3 hull_origin() const { return state.centre_of_mass - rotation() * centre_of_mass_hull; }
@@ -85,6 +122,10 @@ public:
 	int add_hull_body(const HullMesh &hull, double mass, const Vec3 &centre_of_mass_hull, const Vec3 &gyration,
 			const Vec3 &position, double yaw);
 	int body_count() const { return int(bodies.size()); }
+	// Switch body i to MMG manoeuvring (propeller + rudder) at design draft `draft`: adds the
+	// added masses, hands surge/sway/yaw resistance to MMG (horizontal Kerner drag off).
+	void enable_mmg(int i, double draft, double max_rpm = 0.0);
+
 	HullBody &body(int i) { return bodies[i]; }
 	const HullBody &body(int i) const { return bodies[i]; }
 
@@ -99,8 +140,29 @@ public:
 	// Floating origin: render-space position = world position - origin.
 	Vec3 origin;
 
+	// Waterline spray of all bodies (cosmetic; deterministic, never read back by physics).
+	SprayField &spray() { return spray_field; }
+	const SprayField &spray() const { return spray_field; }
+
+	// Far-field ship waves (step 8): every body with far_waves emits Kelvin wave particles every
+	// far_wave_interval s; they reflect off `obstacles` (not owned; null: open sea).
+	ocean::WaveParticleField &far_waves() { return particles; }
+	const ocean::WaveParticleField &far_waves() const { return particles; }
+	double far_wave_interval = 0.5;
+	const ocean::ObstacleField *obstacles = nullptr;
+	ocean::KelvinSource kelvin_source(const HullBody &b) const;
+
+	// Harbour work (step 9). Lines and tugs act on their bodies every step; contact with
+	// `obstacles` (quays, rocks, seabed) applies to every body when obstacles are set.
+	std::vector<MooringLine> lines;
+	std::vector<Tug> tugs;
+	ContactSettings contact;
+	bool contacts = true;
+	double last_penetration = 0.0; // deepest contact of any body in the last step, m
+
 private:
 	void integrate(HullBody &b, const Vec3 &force, const Vec3 &torque) const;
+	void harbour_forces(int index, const BodyKinematics &k, Vec3 &force, Vec3 &torque);
 
 	double dt = 1.0 / 120.0;
 	int64_t steps = 0;
@@ -109,7 +171,12 @@ private:
 	std::vector<double> time_offsets;
 	std::vector<double> cascade_times;
 	std::vector<HullBody> bodies;
+	SprayField spray_field;
+	ocean::WaveParticleField particles;
 };
+
+// Hull-frame point of the propeller (centreline, 0.48 L aft of midship, near the keel).
+Vec3 propeller_point_hull(const HullBody &b);
 
 // Ship-wave source for body `b` (plan step 5): the hull's immersion depth below the ambient
 // ocean surface (a plane fitted to it over the hull, so passing waves aren't re-radiated),

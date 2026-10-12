@@ -33,11 +33,32 @@ uniform float wake_slick_roughness : hint_range(0.0, 1.0) = 0.12;
 group_uniforms ship_waves; // Kelvin wakes etc.: height field from assets/wake/ship_waves.gd (h, dh/dx, dh/dz).
 uniform sampler2D ship_waves : hint_default_black, filter_linear, repeat_disable;
 uniform vec4 ship_waves_rect = vec4(0.0, 0.0, 1.0, 1.0); // render-space min corner (x, z), size (x, z)
+// Near-field turbulent wake on the same grid (foam, bubbles, current x, current z); see
+// native/src/ocean/turbulence.h. Merged into the wake mask channels.
+uniform sampler2D ship_turbulence : hint_default_black, filter_linear, repeat_disable;
+
+group_uniforms far_waves; // Far-field ship waves (step 8): wave particles splatted by assets/wake/far_wave_renderer.gd.
+uniform sampler2D far_waves : hint_default_black, filter_linear, repeat_disable; // h, dh/dx, dh/dz
+uniform vec4 far_waves_rect = vec4(0.0); // xy: render-space centre (x, z); zw: size; size 0: none
+
+group_uniforms shore; // Coastline and structures (step 7): assets/sim/harbour_view.gd.
+uniform sampler2D shore_map : filter_linear, repeat_disable; // depth (m), distance to shore (m), shore absorption (1/s)
+uniform vec4 shore_rect = vec4(0.0); // render-space min corner (x, z), size (x, z); size 0: no map
+uniform float shore_wave_depth = 6.0; // m: ocean displacement fades out in shallower water
+uniform float surf_depth = 1.2; // m: surf foam on absorbing shores (beaches, rubble) this shallow
 
 varying float wave_height;
 varying float foam_factor;
 varying float fresnel;
 varying float surface_roughness;
+
+// Shore at render-space position xz: (water depth, distance to shore, absorption); open sea when unmapped.
+vec3 shore_at(vec2 xz) {
+	if (shore_rect.z <= 0.0) return vec3(1e4, 1e4, 0.0);
+	vec2 uv = (xz - shore_rect.xy) / shore_rect.zw;
+	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec3(1e4, 1e4, 0.0);
+	return textureLod(shore_map, uv, 0.0).xyz;
+}
 
 // Ship waves at render-space rest position xz: (height, dh/dx, dh/dz), faded out at the grid edge.
 vec3 ship_wave(vec2 xz) {
@@ -45,6 +66,22 @@ vec3 ship_wave(vec2 xz) {
 	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec3(0.0);
 	vec2 edge = min(uv, 1.0 - uv);
 	return textureLod(ship_waves, uv, 0.0).xyz * smoothstep(0.0, 0.05, min(edge.x, edge.y));
+}
+
+// Far-field ship waves at render-space xz, faded out at the map edge and inside the focus
+// ship's eWave grid (which already holds its near waves).
+vec3 far_wave(vec2 xz) {
+	if (far_waves_rect.z <= 0.0) return vec3(0.0);
+	vec2 uv = (xz - far_waves_rect.xy) / far_waves_rect.zw + 0.5;
+	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec3(0.0);
+	vec2 edge = min(uv, 1.0 - uv);
+	float w = smoothstep(0.0, 0.05, min(edge.x, edge.y));
+	vec2 g = (xz - ship_waves_rect.xy) / ship_waves_rect.zw;
+	if (all(greaterThan(g, vec2(0.0))) && all(lessThan(g, vec2(1.0)))) {
+		vec2 ge = min(g, 1.0 - g);
+		w *= 1.0 - smoothstep(0.0, 0.05, min(ge.x, ge.y));
+	}
+	return textureLod(far_waves, uv, 0.0).xyz * w;
 }
 
 void vertex() {
@@ -57,8 +94,11 @@ void vertex() {
 		vec4 scales = map_scales[i];
 		displacement += texture(displacements, vec3(UV*scales.xy + map_offsets[i].xy, float(i))).xyz * scales.z;
 	}
+	// Swell flattens toward the shore and vanishes over land, so it doesn't poke through.
+	vec3 shore = shore_at(UV);
+	displacement *= smoothstep(0.0, shore_wave_depth, shore.x);
 	VERTEX += displacement * distance_factor;
-	VERTEX.y += ship_wave(UV).x;
+	VERTEX.y += ship_wave(UV).x + far_wave(UV).x;
 	wave_height = displacement.y;
 }
 
@@ -103,6 +143,14 @@ void fragment() {
 	if (all(greaterThan(wake_uv, vec2(0.0))) && all(lessThan(wake_uv, vec2(1.0)))) {
 		wake = clamp(texture(wake_mask, wake_uv).rgb, 0.0, 1.0);
 	}
+	vec2 turb_uv = (UV - ship_waves_rect.xy) / ship_waves_rect.zw;
+	if (all(greaterThan(turb_uv, vec2(0.0))) && all(lessThan(turb_uv, vec2(1.0)))) {
+		vec2 edge = min(turb_uv, 1.0 - turb_uv);
+		vec2 t = max(texture(ship_turbulence, turb_uv).xy, 0.0) * smoothstep(0.0, 0.05, min(edge.x, edge.y));
+		wake.r = max(wake.r, 0.65 * (1.0 - exp(-0.6 * t.x)));
+		wake.g = max(wake.g, 1.0 - exp(-2.0 * (t.x + t.y)));
+		wake.b = max(wake.b, 0.8 * (1.0 - exp(-t.y)));
+	}
 	float slick = wake.g * wake_slick_strength;
 
 	// Read foam and normal information from normal maps.
@@ -119,7 +167,6 @@ void fragment() {
 		g.z *= 1.0 - 0.8 * slick;
 		gradient += g;
 	}
-	gradient.xy += ship_wave(UV).yz;
 
 	foam_factor = smoothstep(0.0, 1.0, gradient.z*0.75) * exp(-dist*0.0075);
 	// Wake foam: density thresholded against world-anchored noise, so aging foam breaks into lace.
@@ -127,11 +174,20 @@ void fragment() {
 	float n = 0.65 * texture(wake_noise, noise_uv).r + 0.35 * texture(wake_noise, noise_uv * 3.0).r;
 	float lace = smoothstep(1.0 - wake.r, 1.0 - wake.r + 0.12, n) * step(0.002, wake.r);
 	foam_factor = max(foam_factor, lace * exp(-dist*0.002));
+	// Surf on absorbing shores: a band of breaking foam where the water gets shallow.
+	vec3 shore = shore_at(UV);
+	float surf = step(0.01, shore.z) * (1.0 - smoothstep(0.3 * surf_depth, surf_depth, shore.x)) * step(0.0, shore.x);
+	surf *= 0.7;
+	float surf_lace = smoothstep(1.0 - surf, 1.0 - surf + 0.25, n);
+	foam_factor = max(foam_factor, surf_lace * exp(-dist*0.002));
 
 	vec3 base_color = mix(water_color.rgb, wake_bubble_color, wake.b * 0.6);
 	ALBEDO = mix(base_color, foam_color.rgb, foam_factor);
 
 	gradient *= mix(0.015, normal_strength, exp(-dist*0.0175)); // Blend normal with terrain normal as distance increases.
+	// Ship waves are long (>= 4 m): their slopes stay at every distance (not faded like the
+	// short-wave detail above).
+	gradient.xy += ship_wave(UV).yz + far_wave(UV).yz;
 	NORMAL = (VIEW_MATRIX * vec4(normalize(vec3(-gradient.x, 1.0, -gradient.y)), 0.0)).xyz;
 
 	surface_roughness = mix(roughness, wake_slick_roughness, slick * (1.0 - foam_factor)); // Glassy slick.

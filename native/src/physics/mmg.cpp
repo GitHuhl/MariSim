@@ -1,0 +1,73 @@
+#include "mmg.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace marisim::physics {
+
+void mmg_added_mass(const MmgCoefficients &c, double length, double draft, double rho, double &mx, double &my, double &jz) {
+	const double q = 0.5 * rho * length * length * draft;
+	mx = c.mx * q;
+	my = c.my * q;
+	jz = c.Jz * q * length * length;
+}
+
+MmgOutput mmg_forces(const MmgCoefficients &c, const MmgInput &in) {
+	MmgOutput out;
+	const double L = in.length, d = in.draft, rho = in.rho;
+	const double u = in.u, v = in.v, r = in.r;
+	const double rl = r * L;
+	// Speed scale. MMG is a cruising-speed model; at very low speed (turning on the spot with
+	// tugs) keep U above the yaw-induced speed so the polynomial terms stay bounded.
+	const double U = std::max({ std::hypot(u, v), 0.5 * std::abs(rl), 0.05 });
+	const double beta = std::atan2(-v, std::max(std::abs(u), 1e-6)); // drift angle
+	const double rp = rl / U;
+
+	// Hull, in dimensional form (U^2 v'^a r'^b = v^a (rL)^b U^(2-a-b)).
+	const double qf = 0.5 * rho * L * d, qm = qf * L;
+	out.X = qf * (-c.R0 * u * std::abs(u) + c.Xvv * v * v + c.Xvr * v * rl + c.Xrr * rl * rl + c.Xvvvv * v * v * v * v / (U * U));
+	out.Y = qf * (c.Yv * v * U + c.Yr * rl * U + (c.Yvvv * v * v * v + c.Yvvr * v * v * rl + c.Yvrr * v * rl * rl + c.Yrrr * rl * rl * rl) / U);
+	out.N = qm * (c.Nv * v * U + c.Nr * rl * U + (c.Nvvv * v * v * v + c.Nvvr * v * v * rl + c.Nvrr * v * rl * rl + c.Nrrr * rl * rl * rl) / U);
+
+	// Propeller.
+	const double D = c.prop_diameter * L;
+	const double n = in.rpm / 60.0; // rev/s
+	const double beta_p = beta - c.xP * rp;
+	const double c2 = beta_p > 0.0 ? c.C2_pos : c.C2_neg;
+	const double wp = 1.0 - (1.0 - c.wP0) * (1.0 + (1.0 - std::exp(-c.C1 * std::abs(beta_p))) * (c2 - 1.0));
+	const double up = u * (1.0 - wp); // advance speed
+	double kt = 0.0;
+	if (std::abs(n) > 1e-6) {
+		const double j = std::abs(up) / (std::abs(n) * D);
+		kt = std::max(0.0, c.k0 + c.k1 * j + c.k2 * j * j);
+		// Astern (n < 0): a fixed-pitch propeller gives roughly 70 % of its ahead thrust.
+		out.thrust = (n > 0.0 ? 1.0 : -0.7) * rho * n * n * D * D * D * D * kt;
+	}
+	out.X += (1.0 - c.tP) * out.thrust;
+
+	// Rudder: inflow from the propeller slipstream (ahead only) and the hull's drift/yaw.
+	const double eta = c.hub_ratio;
+	double ur;
+	if (n > 0.0) {
+		const double slip = std::sqrt(std::max(0.0, up * up + 8.0 * kt * n * n * D * D / M_PI));
+		const double a = up + c.kappa * (slip - up);
+		ur = c.epsilon * std::sqrt(eta * a * a + (1.0 - eta) * up * up);
+	} else {
+		ur = c.epsilon * up;
+	}
+	const double beta_r = beta - c.lR * rp;
+	const double gamma = beta_r < 0.0 ? c.gamma_neg : c.gamma_pos;
+	const double vr = U * gamma * beta_r;
+	const double ur2 = ur * ur + vr * vr;
+	const double alpha = in.rudder - std::atan2(vr, std::max(std::abs(ur), 1e-6)) * (ur >= 0.0 ? 1.0 : -1.0);
+	const double f_alpha = 6.13 * c.aspect / (c.aspect + 2.25);
+	const double area = c.rudder_area * L * d;
+	const double fn = 0.5 * rho * area * ur2 * f_alpha * std::sin(alpha);
+	out.rudder_force = fn;
+	out.X += -(1.0 - c.tR) * fn * std::sin(in.rudder);
+	out.Y += -(1.0 + c.aH) * fn * std::cos(in.rudder);
+	out.N += -(c.xR * L + c.aH * c.xH * L) * fn * std::cos(in.rudder);
+	return out;
+}
+
+} // namespace marisim::physics
