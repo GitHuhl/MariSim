@@ -45,6 +45,13 @@ enum MeshQuality { LOW, HIGH }
 	set(value):
 		mesh_quality = value
 		mesh = WATER_MESH_HIGH if mesh_quality == MeshQuality.HIGH else WATER_MESH_LOW
+		_build_horizon()
+
+## Water beyond the 512 m clipmap, out to this half-size (m). 0 disables it.
+@export var horizon_extent := 15000.0 :
+	set(value):
+		horizon_extent = value
+		_build_horizon()
 
 ## How many times the wave simulation should update per second.
 ## Note: This doesn't reduce the frame stutter caused by FFT calculation, only
@@ -76,6 +83,22 @@ func _init() -> void:
 func _ready() -> void:
 	RenderingServer.global_shader_parameter_set(&'water_color', water_color.srgb_to_linear())
 	RenderingServer.global_shader_parameter_set(&'foam_color', foam_color.srgb_to_linear())
+	_build_horizon()
+
+var _horizon : MeshInstance3D
+
+## Rings from the clipmap's edge (512 m square; 128 edge segments high, 64 low) to the horizon.
+func _build_horizon() -> void:
+	if not is_inside_tree(): return
+	if _horizon == null:
+		_horizon = MeshInstance3D.new()
+		_horizon.name = 'Horizon'
+		_horizon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_horizon.material_override = WATER_MAT
+		add_child(_horizon)
+	_horizon.visible = horizon_extent > 256.0
+	if _horizon.visible:
+		_horizon.mesh = HorizonMesh.build(256.0, 128 if mesh_quality == MeshQuality.HIGH else 64, horizon_extent)
 
 func _process(delta : float) -> void:
 	# Update waves once every 1.0/updates_per_second.

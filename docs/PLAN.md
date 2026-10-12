@@ -14,7 +14,8 @@ Non-negotiable for the author: realistic wakes (Kelvin wake, bow/stern waves, tu
 | 4. Ribbon wake + slick | **Done.** Wake ribbons recorded by physics, drawn into a wake mask the water shader reads: foam that ages into lace, glassy slick (short-wave normals, whitecaps and roughness suppressed), turquoise bubbles. Mask checked numerically against the ribbon model in the smoke test. See *Wake* below. |
 | Vessel packs | **Loader done** (ahead of the build order, so later steps test on real packs): drop-in folders or bare `.glb` files, `.cfg` overrides, physics hull from a `physics_hull` node (hidden from rendering) or lofted from any game model, loading estimated from the hull, `marisim-vessel list/check/init`. See [`MODDING.md`](MODDING.md). |
 | 5. Ship waves (Kelvin) | **Done.** eWave solver (exact dispersion) on a 512² × 0.5 m GPU grid following the ship, driven by hull pressure patches; Kelvin half-angle and transverse wavelength 2πU²/g validated on the CPU reference, on the GPU (matches the CPU to 0.003 %), and end to end for the demo ship. See *Ship waves* below. |
-| 6–9 | Not started. **Next priority after 5: horizon LOD** — the rendered water mesh is only 512 m across (see below). |
+| Horizon LOD | **Done.** `HorizonMesh` rings around the 512 m clipmap out to 15 km (spacing grows with distance, stitched watertight to the clipmap's 4 m edge), fog and camera far plane moved out. See *Rendered water extent* below. |
+| 6–9 | Not started. |
 
 ### Decisions taken
 
@@ -75,7 +76,9 @@ Visual / integration (`tests/hull_float.tscn`, in the smoke test): ship and buoy
 
 ### Rendered water extent (correction)
 
-The water mesh (`clipmap_high.obj`) is 512 m across (±256 m around the camera), not ~7.7 km as first noted (the ×15 transform belongs to the spray emitter). Vertex spacing is 0.25 m out to ~64 m, 1 m beyond. The ocean is endless (the mesh follows the camera, waves are defined everywhere) but the visible sea ends 256 m out: the horizon LOD item matters soon.
+The water mesh (`clipmap_high.obj`) is 512 m across (±256 m around the camera), not ~7.7 km as first noted (the ×15 transform belongs to the spray emitter). Vertex spacing is 0.25 m out to ~64 m, 1 m beyond. The ocean is endless (the mesh follows the camera, waves are defined everywhere).
+
+**Horizon LOD (done).** `assets/water/horizon_mesh.gd` builds square rings from the clipmap edge (±256 m, 4 m spacing, so vertices coincide) out to `water.horizon_extent` (15 km); ring spacing grows as distance / 24 (constant angular detail, 50 rings, 20 k vertices). Rings with different vertex counts are stitched by walking both perimeters, so the mesh is watertight (checked: the only open edges are the inner 512 and the outer rim) with consistent winding. It uses the water material, so far water gets the same shading (displacement has faded with distance by then). `main.tscn`: fog depth 1.5–12 km, camera far 20 km.
 
 Known gaps, by the step that should take them:
 - Added mass is not modelled (heave/roll periods are the dry-mass ones; real ships are 10–30 % slower). Add with step 9 (MMG uses it too).
@@ -94,6 +97,7 @@ Changes made to the imported GodotOceanWaves code (anything not listed is unmodi
 - Physics clock and floating origin: `wave_cascade_parameters.gd` gains `time_offset`; `water.gd` gains `set_wave_time()` (cascade time = `time_offset` + physics time) and `set_origin_offset()` (per-cascade `map_offsets` uniform); `wave_generator.gd`'s `update()` takes `advance_time`; `water.gdshader` and `sea_spray_particle.gdshader` add `map_offsets[i]` to their texture coordinates. Without these calls everything behaves as upstream.
 - Wake (step 4): `water.gdshader` gains a `wake` uniform group (mask, rect, lace noise, bubble colour, slick strength/roughness), composes wake foam/slick/bubbles, damps short cascades under the slick, and its `light()` uses the new `surface_roughness` varying instead of the material-wide `roughness`. With no mask set it renders exactly as before.
 - Ship waves (step 5): `water.gdshader` gains a `ship_waves` uniform group (height/slope texture and its render-space rect); it adds the height to vertices and the slope to the normal gradient. Without a texture it renders as before.
+- Horizon (`water.gd`): adds a `Horizon` child mesh (`horizon_mesh.gd`) around the clipmap, rebuilt with `mesh_quality`; `horizon_extent` export. `main.tscn`: depth fog from 1.5 to 12 km, camera far plane 20 km.
 - `project.godot`: renamed to MariSim, feature tag 4.6; other `.import` / `.uid` changes are Godot's own 4.3 → 4.6 migration.
 - `README.md` moved to `docs/upstream/GodotOceanWaves-README.md`.
 
