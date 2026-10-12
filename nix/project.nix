@@ -61,7 +61,8 @@ let
   # checks the GDExtension loads, compares the CPU ocean against the GPU
   # render texel by texel, and renders the main scene, the buoy scene and
   # the floating-hull scene (which asserts the ship floats) and the wake scene
-  # (which checks the wake mask against the ribbon model) to frames in
+  # (which checks the wake mask against the ribbon model), runs the vessel-pack
+  # checker and the vessel-pack scene, writing frames to
   # $MARISIM_SMOKE_OUT (default ./smoke-out). Fails on any
   # script/shader/engine error. If native/bin has no library yet, the
   # Nix-built one is installed there (a local scons build is never replaced).
@@ -122,6 +123,15 @@ let
       gd --resolution 1280x720 --fixed-fps 30 --quit-after 1000 \
         --write-movie "$out/wake/frame.png" res://tests/wake.tscn 2>&1 | tee -a "$log"
 
+      echo ">> vessel packs: checker on the demo pack and a bare glb"
+      godot4 --headless --path "$project" -s res://tools/vessel_tool.gd -- check \
+        "$project/vessels/marisim.demo_coaster" "$project/tests/data/bare_coaster.glb" 2>&1 | tee -a "$log"
+
+      echo ">> vessels scene: packs spawned, collision hull hidden, cfg round trip -> $out/vessels"
+      mkdir -p "$out/vessels"
+      gd --resolution 1280x720 --fixed-fps 30 --quit-after 1000 \
+        --write-movie "$out/vessels/frame.png" res://tests/vessels.tscn 2>&1 | tee -a "$log"
+
       # Ignored: the ambient audio loops' WAV playbacks are still referenced
       # when --quit-after exits on the dummy audio driver (exit-time only).
       if grep -E "SCRIPT ERROR|Parse Error|SHADER ERROR|^ERROR:|MariSimNative not registered" "$log" \
@@ -131,12 +141,35 @@ let
       echo ">> OK"
     '';
   };
+  # marisim-vessel: vessel pack checker / initialiser (tools/vessel_tool.gd), headless.
+  vesselTool = pkgs.writeShellApplication {
+    name = "marisim-vessel";
+    runtimeInputs = [ godot pkgs.coreutils pkgs.git ];
+    text = ''
+      root="''${MARISIM_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+      if [ ! -f "$root/project.godot" ]; then
+        echo "marisim-vessel: run inside the MariSim checkout (or set MARISIM_ROOT)" >&2; exit 2
+      fi
+      # Godot runs from the project directory: make path arguments absolute first.
+      args=()
+      for a in "$@"; do
+        if [ -e "$a" ] || [ -e "$(dirname -- "$a")" ] && [ "$a" != "''${a#*/}" ]; then
+          args+=("$(realpath -m -- "$a")")
+        else
+          args+=("$a")
+        fi
+      done
+      exec godot4 --headless --path "$root" -s res://tools/vessel_tool.gd -- "''${args[@]}"
+    '';
+  };
+
   smoke = mkSmoke true;
   smokeDev = mkSmoke false;
   shell = pkgs.mkShell {
     packages = [
       godot
       smokeDev
+      vesselTool
       pkgs.scons
       pkgs.python3
       pkgs.clang-tools # clangd
@@ -160,12 +193,14 @@ let
         echo "${godot-cpp}" > "$gcpp/.nix-src"
       fi
       export GODOT_CPP_PATH="$gcpp"
+      export MARISIM_ROOT="$root"
       echo "MariSim shell: Godot ${godot.version}, godot-cpp api_version=${apiVersion}"
       echo "  build native:  (cd native && scons)"
       echo "  smoke test:    marisim-smoke"
+      echo "  vessel packs:  marisim-vessel list | check <pack> | init <model.glb>"
     '';
   };
 in
 {
-  inherit native nativeTests smoke smokeDev shell godot;
+  inherit native nativeTests smoke smokeDev vesselTool shell godot;
 }

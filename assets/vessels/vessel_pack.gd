@@ -1,0 +1,367 @@
+class_name VesselPack extends RefCounted
+## A vessel pack (docs/MODDING.md): a folder with a glTF model and optional vessel.cfg /
+## dynamics.cfg. A folder holding only a .glb (or a bare .glb path) also works: everything the
+## cfg files don't say is estimated from the model and can be written out for editing.
+##
+##   var pack := VesselPack.open("/path/to/my_tug")
+##   if pack.load_pack():
+##       var id := pack.spawn(sim, PackedFloat64Array([x, 0.0, z]), yaw)
+##       var node := pack.instantiate_visual()   # follow sim.get_body_transform(id)
+
+## Mesh nodes used as the physics hull and never rendered (lower-case glob patterns).
+const COLLISION_NODE_PATTERNS := ["physics_hull*", "*_physics", "col_*", "*-col", "*-colonly", "*-convcolonly"]
+const MODEL_EXTENSIONS := ["glb", "gltf"]
+const TRUSTED_PACKS_FILE := "user://trusted_vessel_packs.cfg"
+const WATER_DENSITY := 1025.0
+
+var path := "" ## pack folder (or the .glb for a bare model)
+var id := ""
+var display_name := ""
+var author := ""
+var license := ""
+var version := ""
+var category := ""
+var visual_file := ""
+
+var vessel_cfg := ConfigFile.new()
+var dynamics_cfg := ConfigFile.new()
+var has_vessel_cfg := false
+var has_dynamics_cfg := false
+var has_scripts := false
+var scripts_trusted := false
+
+var hull := {} ## SimWorld.hull_from_mesh() result: vessel-frame physics hull and framing
+var hull_source := "" ## where the physics hull came from, for reports
+var collision_nodes : PackedStringArray = [] ## nodes hidden from rendering
+var model_to_vessel := Transform3D.IDENTITY
+var loading := {} ## mass, centre_of_gravity, gyration, gm, ...
+var estimated : PackedStringArray = [] ## quantities that were estimated, not given
+var warnings : PackedStringArray = []
+var errors : PackedStringArray = []
+
+var _gltf_state : GLTFState
+var _visual_template : Node3D
+
+func _notification(what : int) -> void:
+	if what == NOTIFICATION_PREDELETE and is_instance_valid(_visual_template):
+		_visual_template.free()
+
+## Where packs are looked for, in override order (docs/MODDING.md).
+static func search_paths() -> PackedStringArray:
+	var dirs : PackedStringArray = [ProjectSettings.globalize_path("res://vessels")]
+	var data_home := OS.get_environment("XDG_DATA_HOME")
+	if data_home.is_empty(): data_home = OS.get_environment("HOME").path_join(".local/share")
+	dirs.append(data_home.path_join("marisim/vessels"))
+	var args := OS.get_cmdline_user_args()
+	for i in args.size() - 1:
+		if args[i] == "--vessels": dirs.append(args[i + 1])
+	return dirs
+
+## Every pack folder under the search paths (later folders override earlier ones by id).
+static func scan(dirs := search_paths()) -> Array[VesselPack]:
+	var by_id := {}
+	for dir in dirs:
+		var d := DirAccess.open(dir)
+		if d == null: continue
+		for sub in d.get_directories():
+			var pack := VesselPack.open(dir.path_join(sub))
+			if pack.load_pack(): by_id[pack.id] = pack
+	var out : Array[VesselPack] = []
+	for key in by_id: out.append(by_id[key])
+	return out
+
+static func open(pack_path : String) -> VesselPack:
+	var p := VesselPack.new()
+	p.path = pack_path
+	return p
+
+static func is_collision_node(node_name : String) -> bool:
+	var n := node_name.to_lower()
+	for pattern in COLLISION_NODE_PATTERNS:
+		if n.match(pattern): return true
+	return false
+
+func folder() -> String:
+	return path.get_base_dir() if _is_bare_model() else path
+
+func _is_bare_model() -> bool:
+	return path.get_extension().to_lower() in MODEL_EXTENSIONS
+
+## Reads cfg files, loads the model, builds the physics hull and loading. false on errors.
+func load_pack() -> bool:
+	errors.clear()
+	warnings.clear()
+	estimated.clear()
+	var dir := folder()
+	has_vessel_cfg = not _is_bare_model() and vessel_cfg.load(dir.path_join("vessel.cfg")) == OK
+	has_dynamics_cfg = not _is_bare_model() and dynamics_cfg.load(dir.path_join("dynamics.cfg")) == OK
+
+	var fallback_name := path.get_file().get_basename() if _is_bare_model() else path.trim_suffix("/").get_file()
+	id = vessel_cfg.get_value("vessel", "id", "local." + fallback_name.to_snake_case())
+	display_name = vessel_cfg.get_value("vessel", "name", fallback_name.capitalize())
+	author = vessel_cfg.get_value("vessel", "author", "")
+	license = vessel_cfg.get_value("vessel", "license", "")
+	version = vessel_cfg.get_value("vessel", "version", "")
+	category = vessel_cfg.get_value("vessel", "category", "")
+	var format_version : int = vessel_cfg.get_value("vessel", "format_version", 1)
+	if format_version > 1: warnings.append("format_version %d is newer than this simulator understands (1)" % format_version)
+	if has_vessel_cfg and license.is_empty(): warnings.append("no license in vessel.cfg: the pack can't be redistributed")
+
+	visual_file = path if _is_bare_model() else _find_model(dir)
+	if visual_file.is_empty():
+		errors.append("no .glb/.gltf model found (set [model] visual in vessel.cfg)")
+		return false
+
+	_check_scripts(dir)
+	if not _load_model(): return false
+	if not _build_hull(): return false
+	_build_loading()
+	return errors.is_empty()
+
+func _find_model(dir : String) -> String:
+	var given : String = vessel_cfg.get_value("model", "visual", "")
+	if not given.is_empty():
+		var p := dir.path_join(given)
+		if FileAccess.file_exists(p): return p
+		errors.append("[model] visual = \"%s\" not found" % given)
+		return ""
+	for sub in ["", "model"]:
+		var d := DirAccess.open(dir.path_join(sub))
+		if d == null: continue
+		var files := d.get_files()
+		files.sort()
+		for f in files:
+			if f.get_extension().to_lower() in MODEL_EXTENSIONS: return dir.path_join(sub).path_join(f)
+	return ""
+
+func _check_scripts(dir : String) -> void:
+	var d := DirAccess.open(dir.path_join("scripts"))
+	has_scripts = d != null and Array(d.get_files()).any(func(f): return f.get_extension() == "gd")
+	if not has_scripts: return
+	var trusted := ConfigFile.new()
+	trusted.load(TRUSTED_PACKS_FILE)
+	scripts_trusted = trusted.get_value("trusted", id, false)
+	if not scripts_trusted:
+		warnings.append("pack contains scripts; they stay disabled until the pack is trusted (scripts are code: only trust packs you know)")
+
+func _load_model() -> bool:
+	var doc := GLTFDocument.new()
+	_gltf_state = GLTFState.new()
+	var err := doc.append_from_file(visual_file, _gltf_state, 0, visual_file.get_base_dir())
+	if err != OK:
+		errors.append("could not read %s (error %d)" % [visual_file.get_file(), err])
+		return false
+	if is_instance_valid(_visual_template): _visual_template.free()
+	_visual_template = doc.generate_scene(_gltf_state)
+	if _visual_template == null:
+		errors.append("%s contains no scene" % visual_file.get_file())
+		return false
+	return true
+
+## Triangles of every mesh under `root` (or only collision nodes), in the model frame.
+func _collect_triangles(collision_only : bool) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	var stack : Array[Node] = [_visual_template]
+	while not stack.is_empty():
+		var node : Node = stack.pop_back()
+		stack.append_array(node.get_children())
+		var mi := node as MeshInstance3D
+		if mi == null or mi.mesh == null: continue
+		var is_collision := is_collision_node(mi.name)
+		if is_collision != collision_only: continue
+		var xf := _model_transform(mi)
+		for s in mi.mesh.get_surface_count():
+			if mi.mesh.surface_get_primitive_type(s) != Mesh.PRIMITIVE_TRIANGLES: continue
+			var arrays := mi.mesh.surface_get_arrays(s)
+			var verts : PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var idx = arrays[Mesh.ARRAY_INDEX]
+			if idx == null or idx.is_empty():
+				for v in verts: out.append(xf * v)
+			else:
+				for i in idx: out.append(xf * verts[i])
+	return out
+
+func _model_transform(node : Node3D) -> Transform3D:
+	var xf := Transform3D.IDENTITY
+	var n : Node = node
+	while n != null and n != _visual_template:
+		if n is Node3D: xf = (n as Node3D).transform * xf
+		n = n.get_parent()
+	return xf
+
+func _build_hull() -> bool:
+	var options := {
+		"scale": float(vessel_cfg.get_value("model", "scale", 1.0)),
+		"bow": String(vessel_cfg.get_value("model", "bow_axis", "auto")),
+	}
+	if vessel_cfg.has_section_key("model", "deck_height"): options["deck_y"] = float(vessel_cfg.get_value("model", "deck_height"))
+
+	collision_nodes.clear()
+	for node in _visual_template.find_children("*", "MeshInstance3D", true, false):
+		if is_collision_node(node.name): collision_nodes.append(node.name)
+
+	var tris := _collect_triangles(true)
+	if not tris.is_empty():
+		options["keep_if_closed"] = true
+		hull = SimWorld.hull_from_mesh(tris, options)
+		if hull.ok:
+			hull_source = "collision node %s, %s" % [", ".join(collision_nodes), "used as modelled" if not hull.lofted else "not closed: lofted"]
+			if hull.lofted: warnings.append("physics hull node %s is not a closed mesh; it was lofted instead" % ", ".join(collision_nodes))
+	if hull.is_empty() or not hull.ok:
+		tris = _collect_triangles(false)
+		if tris.is_empty():
+			errors.append("the model contains no triangle meshes")
+			return false
+		options.erase("keep_if_closed")
+		hull = SimWorld.hull_from_mesh(tris, options)
+		hull_source = "lofted from the visual model (add a 'physics_hull' mesh to control it)"
+		if not hull.ok:
+			errors.append("could not build a physics hull: %s" % hull.error)
+			return false
+	if hull.bow_guessed:
+		warnings.append("bow direction guessed (%s): set [model] bow_axis in vessel.cfg if the ship sails backwards" % hull.bow)
+	var scale : float = options.scale
+	model_to_vessel = Transform3D(Basis(Vector3.UP, hull.yaw).scaled(Vector3.ONE * scale), hull.offset)
+	if hull.length < 2.0 or hull.length > 500.0:
+		warnings.append("hull length %.1f m looks wrong: is the model in metres? (set [model] scale)" % hull.length)
+	return true
+
+func _build_loading() -> void:
+	var v : PackedVector3Array = hull.vertices
+	var i : PackedInt32Array = hull.indices
+	var draft : float
+	if dynamics_cfg.has_section_key("hydrostatics", "draft"):
+		draft = dynamics_cfg.get_value("hydrostatics", "draft")
+	elif dynamics_cfg.has_section_key("hydrostatics", "mass"):
+		draft = _draft_for_mass(float(dynamics_cfg.get_value("hydrostatics", "mass")))
+	else:
+		draft = 0.55 * hull.depth
+		estimated.append("draft")
+	if draft <= 0.0 or draft >= hull.depth:
+		warnings.append("draft %.2f m is outside the hull (depth %.2f m)" % [draft, hull.depth])
+		draft = clampf(draft, 0.05 * hull.depth, 0.95 * hull.depth)
+
+	if dynamics_cfg.has_section_key("hydrostatics", "centre_of_gravity"):
+		loading = SimWorld.evaluate_loading(v, i, draft, dynamics_cfg.get_value("hydrostatics", "centre_of_gravity"))
+	else:
+		loading = SimWorld.estimate_loading(v, i, draft, float(dynamics_cfg.get_value("hydrostatics", "gm", -1.0)))
+		estimated.append("centre_of_gravity")
+	if dynamics_cfg.has_section_key("hydrostatics", "gyration"):
+		loading.gyration = dynamics_cfg.get_value("hydrostatics", "gyration")
+	else:
+		estimated.append("gyration")
+	if loading.gm < 0.0:
+		errors.append("GM is %.2f m: this loading capsizes (lower centre_of_gravity)" % loading.gm)
+	elif loading.gm < 0.15:
+		warnings.append("GM is only %.2f m: very tender, rolls heavily" % loading.gm)
+
+func _draft_for_mass(mass : float) -> float:
+	var lo := 0.0
+	var hi : float = hull.depth
+	for k in 40:
+		var mid := 0.5 * (lo + hi)
+		if WATER_DENSITY * SimWorld.get_displaced_volume(hull.vertices, hull.indices, mid) < mass: lo = mid
+		else: hi = mid
+	return 0.5 * (lo + hi)
+
+## Adds the vessel to `sim` floating upright at its draft. position: world x, (ignored), z.
+func spawn(sim : SimWorld, position : PackedFloat64Array, yaw : float) -> int:
+	var at := PackedFloat64Array([position[0], -loading.draft, position[2]])
+	var body := sim.add_hull_body(hull.vertices, hull.indices, loading.mass, loading.centre_of_gravity, loading.gyration, at, yaw)
+	if body >= 0 and dynamics_cfg.has_section("wake"):
+		sim.set_body_wake(body, dynamics_cfg.get_value("wake", "start_width", 0.7 * hull.beam),
+				dynamics_cfg.get_value("wake", "spread", 0.3 * hull.beam), dynamics_cfg.get_value("wake", "max_age", 240.0))
+	return body
+
+## The visual model in the vessel frame (place it at sim.get_body_transform(id)). Collision
+## hull nodes are removed, so they are never rendered.
+func instantiate_visual() -> Node3D:
+	var root := Node3D.new()
+	root.name = id.validate_node_name()
+	var model := _visual_template.duplicate()
+	for node in model.find_children("*", "MeshInstance3D", true, false):
+		if not is_collision_node(node.name): continue
+		if node.get_child_count() == 0:
+			node.get_parent().remove_child(node)
+			node.free()
+		else:
+			(node as MeshInstance3D).mesh = null # keep visual children parented under it
+	model.transform = model_to_vessel
+	root.add_child(model)
+	return root
+
+## Plain-language summary for the checker.
+func report() -> String:
+	var lines : PackedStringArray = []
+	lines.append("%s (%s)%s" % [display_name, id, "" if version.is_empty() else " v" + version])
+	lines.append("  folder:        %s" % folder())
+	lines.append("  model:         %s" % visual_file.get_file())
+	if errors.is_empty() or not hull.is_empty():
+		if not hull.is_empty() and hull.ok:
+			var info := SimWorld.get_hull_info(hull.vertices, hull.indices)
+			lines.append("  physics hull:  %s; %d triangles, closed: %s" % [hull_source, info.triangles, "yes" if info.closure_error < 1e-6 else "NO"])
+			lines.append("  dimensions:    L %.1f m, B %.1f m, D %.1f m (keel to deck)%s" % [hull.length, hull.beam, hull.depth,
+					", model height %.1f m" % hull.model_height if hull.lofted else ""])
+			lines.append("  bow:           model %s axis%s" % [hull.bow, " (guessed)" if hull.bow_guessed else ""])
+		if not loading.is_empty():
+			lines.append("  loading:       draft %.2f m, displacement %.0f t, KG %.2f m, GM %.2f m, roll period %.1f s" % [
+					loading.draft, loading.mass / 1000.0, loading.centre_of_gravity.y, loading.gm, loading.roll_period])
+		if not estimated.is_empty():
+			lines.append("  estimated:     %s (write dynamics.cfg to set them)" % ", ".join(estimated))
+	lines.append("  scripts:       %s" % ("none" if not has_scripts else ("enabled (trusted)" if scripts_trusted else "present, disabled")))
+	for w in warnings: lines.append("  WARNING: " + w)
+	for e in errors: lines.append("  ERROR: " + e)
+	return "\n".join(lines)
+
+## Writes vessel.cfg / dynamics.cfg next to the model if they don't exist yet, filled with
+## what was found and estimated, and commented. Never overwrites. Returns the files written.
+func write_missing_cfg() -> PackedStringArray:
+	var written : PackedStringArray = []
+	var dir := folder()
+	var model_rel := visual_file.trim_prefix(dir + "/") if visual_file.begins_with(dir + "/") else visual_file.get_file()
+	if not FileAccess.file_exists(dir.path_join("vessel.cfg")):
+		var t := """; MariSim vessel pack manifest (docs/MODDING.md). Generated by marisim-vessel; edit freely.
+[vessel]
+format_version=1
+id="%s"            ; unique; reverse-DNS style, e.g. "yourname.harbour_tug"
+name="%s"
+author=""
+license=""            ; required to share the pack, e.g. "CC-BY-4.0"
+version="1.0.0"
+category=""           ; tug, ferry, cargo, tanker, yacht, workboat, ...
+
+[model]
+visual="%s"
+scale=1.0             ; model units -> metres
+bow_axis="%s"         ; model axis pointing to the bow: +x, -x, +z, -z (detected%s)
+; deck_height=%.2f    ; m above the keel where the hull ends (detected)
+""" % [id, display_name, model_rel, hull.bow, ", a guess" if hull.bow_guessed else "", hull.depth]
+		if _write(dir.path_join("vessel.cfg"), t): written.append("vessel.cfg")
+	if not FileAccess.file_exists(dir.path_join("dynamics.cfg")):
+		var g : Vector3 = loading.gyration
+		var c : Vector3 = loading.centre_of_gravity
+		var t := """; MariSim vessel dynamics (docs/MODDING.md). Generated by marisim-vessel from the model's
+; shape: the values below are ESTIMATES. Replace them with real data where you have it.
+; Vessel frame: origin on the keel at mid-length and mid-beam; +Y up, +X starboard, -Z bow.
+
+[hydrostatics]
+draft=%.2f            ; m at design load (or give mass= in kg instead)
+; mass=%.0f           ; kg (displacement at that draft)
+centre_of_gravity=Vector3(%.2f, %.2f, %.2f)   ; m; estimated for GM %.2f m
+gyration=Vector3(%.2f, %.2f, %.2f)            ; m about pitch, yaw, roll axes (0.25 L, 0.26 L, 0.38 B)
+; gm=%.2f             ; target GM (m) used when centre_of_gravity is omitted
+
+[wake]
+; start_width=%.1f    ; m
+; spread=%.1f         ; m per sqrt(second)
+""" % [loading.draft, loading.mass, c.x, c.y, c.z, loading.gm, g.x, g.y, g.z, loading.gm, 0.7 * hull.beam, 0.3 * hull.beam]
+		if _write(dir.path_join("dynamics.cfg"), t): written.append("dynamics.cfg")
+	return written
+
+func _write(file : String, text : String) -> bool:
+	var f := FileAccess.open(file, FileAccess.WRITE)
+	if f == null:
+		errors.append("could not write %s" % file)
+		return false
+	f.store_string(text)
+	return true

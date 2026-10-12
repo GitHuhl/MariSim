@@ -1,5 +1,7 @@
 #include "sim_world.h"
 
+#include "physics/mesh_hull.h"
+
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/error_macros.hpp>
 #include <godot_cpp/classes/mesh.hpp>
@@ -84,6 +86,10 @@ void SimWorld::_bind_methods() {
 
 	ClassDB::bind_static_method("SimWorld", D_METHOD("make_ship_hull", "length", "beam", "depth"), &SimWorld::make_ship_hull);
 	ClassDB::bind_static_method("SimWorld", D_METHOD("make_box_hull", "length", "beam", "depth"), &SimWorld::make_box_hull);
+	ClassDB::bind_static_method("SimWorld", D_METHOD("hull_from_mesh", "triangles", "options"), &SimWorld::hull_from_mesh);
+	ClassDB::bind_static_method("SimWorld", D_METHOD("estimate_loading", "vertices", "indices", "draft", "gm_target"), &SimWorld::estimate_loading, DEFVAL(-1.0));
+	ClassDB::bind_static_method("SimWorld", D_METHOD("evaluate_loading", "vertices", "indices", "draft", "centre_of_gravity"), &SimWorld::evaluate_loading);
+	ClassDB::bind_static_method("SimWorld", D_METHOD("get_hull_info", "vertices", "indices"), &SimWorld::get_hull_info);
 	ClassDB::bind_static_method("SimWorld", D_METHOD("get_displaced_volume", "vertices", "indices", "draft"), &SimWorld::get_displaced_volume);
 	ClassDB::bind_method(D_METHOD("add_hull_body", "vertices", "indices", "mass", "centre_of_mass", "gyration", "position", "yaw"), &SimWorld::add_hull_body);
 	ClassDB::bind_method(D_METHOD("get_body_transform", "id"), &SimWorld::get_body_transform);
@@ -303,4 +309,99 @@ Array SimWorld::get_body_wake_arrays(int id) const {
 	arrays[Mesh::ARRAY_TEX_UV2] = uv2;
 	arrays[Mesh::ARRAY_INDEX] = idx;
 	return arrays;
+}
+
+namespace {
+
+const char *bow_name(ph::BowAxis b) {
+	switch (b) {
+		case ph::BowAxis::PlusX:
+			return "+x";
+		case ph::BowAxis::MinusX:
+			return "-x";
+		case ph::BowAxis::PlusZ:
+			return "+z";
+		case ph::BowAxis::MinusZ:
+			return "-z";
+		default:
+			return "auto";
+	}
+}
+
+Dictionary loading_to_dictionary(const ph::LoadingEstimate &e) {
+	Dictionary d;
+	d["draft"] = e.draft;
+	d["mass"] = e.mass;
+	d["displacement"] = e.displacement;
+	d["centre_of_gravity"] = Vector3(e.centre_of_gravity.x, e.centre_of_gravity.y, e.centre_of_gravity.z);
+	d["gyration"] = Vector3(e.gyration.x, e.gyration.y, e.gyration.z);
+	d["km"] = e.km;
+	d["gm"] = e.gm;
+	d["lcb"] = e.lcb;
+	d["roll_period"] = e.roll_period;
+	return d;
+}
+
+} // namespace
+
+Dictionary SimWorld::hull_from_mesh(const PackedVector3Array &triangles, const Dictionary &options) {
+	std::vector<ph::Vec3> tris;
+	tris.reserve(triangles.size());
+	for (int64_t i = 0; i < triangles.size(); ++i) {
+		const Vector3 v = triangles[i];
+		tris.push_back({ v.x, v.y, v.z });
+	}
+	ph::MeshHullOptions o;
+	o.stations = options.get("stations", o.stations);
+	o.levels = options.get("levels", o.levels);
+	o.scale = options.get("scale", o.scale);
+	o.deck_y = options.get("deck_y", o.deck_y);
+	o.keep_if_closed = options.get("keep_if_closed", o.keep_if_closed);
+	const String bow = String(options.get("bow", "auto")).to_lower();
+	if (bow == "+x") {
+		o.bow = ph::BowAxis::PlusX;
+	} else if (bow == "-x") {
+		o.bow = ph::BowAxis::MinusX;
+	} else if (bow == "+z") {
+		o.bow = ph::BowAxis::PlusZ;
+	} else if (bow == "-z") {
+		o.bow = ph::BowAxis::MinusZ;
+	}
+	const ph::MeshHullResult r = ph::hull_from_triangles(tris, o);
+	Dictionary d = hull_to_dictionary(r.hull);
+	d["ok"] = r.ok;
+	d["error"] = String(r.error.c_str());
+	d["yaw"] = r.yaw;
+	d["offset"] = Vector3(r.offset.x, r.offset.y, r.offset.z);
+	d["bow"] = String(bow_name(r.bow));
+	d["bow_guessed"] = r.bow_guessed;
+	d["lofted"] = r.lofted;
+	d["length"] = r.length;
+	d["beam"] = r.beam;
+	d["depth"] = r.depth;
+	d["model_height"] = r.model_height;
+	return d;
+}
+
+Dictionary SimWorld::estimate_loading(const PackedVector3Array &vertices, const PackedInt32Array &indices, double draft, double gm_target) {
+	const ph::HullMesh h = to_hull(vertices, indices);
+	ERR_FAIL_COND_V_MSG(!valid_hull(h), Dictionary(), "Invalid hull mesh.");
+	return loading_to_dictionary(ph::estimate_loading(h, draft, gm_target));
+}
+
+Dictionary SimWorld::evaluate_loading(const PackedVector3Array &vertices, const PackedInt32Array &indices, double draft, const Vector3 &cog) {
+	const ph::HullMesh h = to_hull(vertices, indices);
+	ERR_FAIL_COND_V_MSG(!valid_hull(h), Dictionary(), "Invalid hull mesh.");
+	return loading_to_dictionary(ph::evaluate_loading(h, draft, { cog.x, cog.y, cog.z }));
+}
+
+Dictionary SimWorld::get_hull_info(const PackedVector3Array &vertices, const PackedInt32Array &indices) {
+	Dictionary d;
+	const ph::HullMesh h = to_hull(vertices, indices);
+	ERR_FAIL_COND_V_MSG(!valid_hull(h), d, "Invalid hull mesh.");
+	d["closure_error"] = h.closure_error();
+	d["volume"] = h.volume();
+	d["triangles"] = h.triangle_count();
+	d["surface_area"] = h.surface_area();
+	return d;
 }

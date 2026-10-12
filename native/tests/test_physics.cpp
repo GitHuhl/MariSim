@@ -2,6 +2,7 @@
 // architecture results. Built and run by `nix flake check`.
 #include "physics/hull.h"
 #include "physics/hydro.h"
+#include "physics/mesh_hull.h"
 #include "physics/wake.h"
 #include "physics/world.h"
 
@@ -376,6 +377,100 @@ void test_thrust_and_wake_in_world() {
 	check(same && sa.size() > 10, "wake recorded by physics is bit-identical between runs");
 }
 
+// Triangle soup of a hull mesh, optionally without its deck (open top, like many game models),
+// transformed into a "model" frame, plus a superstructure box and a thin mast on top.
+std::vector<Vec3> game_model(const HullMesh &h, double deck_y, double yaw, const Vec3 &shift, bool open_top, bool extras) {
+	std::vector<Vec3> out;
+	auto put = [&](const Vec3 &p) {
+		const double c = std::cos(yaw), s = std::sin(yaw);
+		out.push_back(Vec3{ p.x * c + p.z * s, p.y, -p.x * s + p.z * c } + shift);
+	};
+	for (size_t t = 0; t + 2 < h.indices.size(); t += 3) {
+		const Vec3 &a = h.vertices[h.indices[t]], &b = h.vertices[h.indices[t + 1]], &c = h.vertices[h.indices[t + 2]];
+		if (open_top && a.y > deck_y - 1e-9 && b.y > deck_y - 1e-9 && c.y > deck_y - 1e-9) {
+			continue;
+		}
+		put(a);
+		put(b);
+		put(c);
+	}
+	if (extras) {
+		const HullMesh house = make_box_hull(12.0, 8.0, 6.0); // bridge house, aft
+		for (int i : house.indices) {
+			put(house.vertices[i] + Vec3{ 0, deck_y, 15.0 });
+		}
+		const HullMesh mast = make_box_hull(0.4, 0.4, 14.0);
+		for (int i : mast.indices) {
+			put(mast.vertices[i] + Vec3{ 0, deck_y, -8.0 });
+		}
+	}
+	return out;
+}
+
+void test_hull_from_mesh() {
+	// Ship model: bow along +X (as many exporters do), open deck, bridge house and mast, offset.
+	ShipHullShape shape;
+	const HullMesh ship = make_ship_hull(shape);
+	const auto tris = game_model(ship, shape.depth, -0.5 * M_PI, { 5.0, 2.0, -3.0 }, true, true);
+	MeshHullOptions opt;
+	const MeshHullResult r = hull_from_triangles(tris, opt);
+	check(r.ok, "hull_from_triangles: open-deck ship with superstructure");
+	check(r.bow == BowAxis::PlusX && !r.bow_guessed, "bow detected at model +X (the finer end)");
+	check(std::abs(r.depth - shape.depth) < 0.3, "deck found under the superstructure (depth, m)", r.depth, shape.depth);
+	check(std::abs(r.length - shape.length) < 0.01 * shape.length, "hull length (m)", r.length, shape.length);
+	check(r.hull.closure_error() < 1e-9, "lofted hull is closed", r.hull.closure_error(), 1e-9);
+	check(r.hull.triangle_count() <= 1000, "lofted hull <= 1000 triangles", r.hull.triangle_count(), 1000);
+	const double v_ref = displaced_volume_at_draft(ship, 3.5), v = displaced_volume_at_draft(r.hull, 3.5);
+	check(std::abs(v - v_ref) < 0.03 * v_ref, "lofted hull displacement at 3.5 m draft (m3)", v, v_ref);
+
+	// A closed physics_hull mesh is kept exactly (only re-framed); an open one is lofted.
+	MeshHullOptions keep = opt;
+	keep.keep_if_closed = true;
+	const MeshHullResult rk = hull_from_triangles(game_model(ship, shape.depth, -0.5 * M_PI, { 5.0, 2.0, -3.0 }, false, false), keep);
+	check(rk.ok && !rk.lofted && rk.hull.triangle_count() == ship.triangle_count(), "closed physics_hull kept as modelled",
+			rk.hull.triangle_count(), ship.triangle_count());
+	check(std::abs(rk.hull.volume() - ship.volume()) < 1e-6 * ship.volume(), "kept hull volume unchanged (m3)", rk.hull.volume(), ship.volume());
+	const MeshHullResult ro = hull_from_triangles(tris, keep);
+	check(ro.ok && ro.lofted, "open physics_hull falls back to lofting");
+
+	// Symmetric box along X: ends can't be told apart -> + end kept, flagged as a guess.
+	const HullMesh box = make_box_hull(L, B, D);
+	const MeshHullResult rb = hull_from_triangles(game_model(box, D, 0.5 * M_PI, {}, true, false), opt);
+	check(rb.ok && rb.bow_guessed && rb.bow == BowAxis::PlusX, "symmetric hull: bow guessed on the long (+X) axis");
+	const double vb = displaced_volume_at_draft(rb.hull, T);
+	check(std::abs(vb - L * B * T) < 0.01 * L * B * T, "lofted box displacement (m3)", vb, L * B * T);
+}
+
+void test_estimate_loading() {
+	const HullMesh box = make_box_hull(L, B, D);
+	const double kb = T / 2, bm = B * B / (12 * T);
+	const LoadingEstimate e = estimate_loading(box, T, 0.9);
+	check(std::abs(e.km - (kb + bm)) < 0.01 * (kb + bm), "KM = KB + BM (box, m)", e.km, kb + bm);
+	check(std::abs(e.gm - 0.9) < 0.01, "estimated loading hits the GM target (m)", e.gm, 0.9);
+	check(std::abs(e.mass - RHO * L * B * T) < 1e-6 * e.mass, "mass from draft (kg)", e.mass, RHO * L * B * T);
+	const LoadingEstimate g = evaluate_loading(box, T, { 0, 3.5, 0 });
+	check(std::abs(g.gm - (kb + bm - 3.5)) < 0.02, "evaluate_loading GM for a given KG (m)", g.gm, kb + bm - 3.5);
+
+	// A lofted game model with estimated loading floats level at the estimated draft.
+	ShipHullShape shape;
+	const MeshHullResult r = hull_from_triangles(game_model(make_ship_hull(shape), shape.depth, 0.0, {}, true, true), MeshHullOptions());
+	const double draft = 0.55 * r.depth;
+	const LoadingEstimate s = estimate_loading(r.hull, draft);
+	World w;
+	const int id = w.add_hull_body(r.hull, s.mass, s.centre_of_gravity, s.gyration, { 0, -draft, 0 }, 0.0);
+	for (int i = 0; i < 120 * 60; ++i) {
+		w.step();
+	}
+	const HullBody &b = w.body(id);
+	const double sim_draft = -b.hull_origin().y;
+	const double trim = std::asin((b.rotation() * Vec3{ 0, 0, -1 }).y) * 180.0 / M_PI;
+	check(std::abs(sim_draft - draft) < 0.02 * draft, "estimated loading floats at the estimated draft (m)", sim_draft, draft);
+	check(std::abs(trim) < 0.3, "estimated loading floats without trim (deg)", trim, 0.3);
+	check(s.gm > 0.3 && s.roll_period > 4.0 && s.roll_period < 20.0, "estimated GM and roll period are ship-like (s)", s.roll_period, 20.0);
+	std::printf("INFO lofted 60 m model: draft %.2f m, mass %.0f t, KG %.2f m, GM %.2f m, roll period %.1f s, %d triangles\n",
+			draft, s.mass / 1000, s.centre_of_gravity.y, s.gm, s.roll_period, r.hull.triangle_count());
+}
+
 } // namespace
 
 int main() {
@@ -387,6 +482,8 @@ int main() {
 	test_damping();
 	test_advance_clock();
 	test_wake_trail();
+	test_hull_from_mesh();
+	test_estimate_loading();
 	test_thrust_and_wake_in_world();
 	test_waves_determinism_and_translation();
 	std::printf("%s (%d failure%s)\n", failures ? "FAILED" : "OK", failures, failures == 1 ? "" : "s");

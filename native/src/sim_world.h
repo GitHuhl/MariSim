@@ -52,6 +52,19 @@ public:
 	// Hulls.
 	static godot::Dictionary make_ship_hull(double length, double beam, double depth);
 	static godot::Dictionary make_box_hull(double length, double beam, double depth);
+	// Physics hull for a glTF model (see physics/mesh_hull.h). triangles: 3 per triangle, model
+	// frame. options: stations, levels, scale, bow ("auto", "+x", "-x", "+z", "-z"), deck_y,
+	// keep_if_closed. Returns ok, error, vertices, indices, yaw, offset (vessel = rotate_y(yaw) *
+	// model * scale + offset), bow, bow_guessed, lofted, length, beam, depth, model_height.
+	static godot::Dictionary hull_from_mesh(const godot::PackedVector3Array &triangles, const godot::Dictionary &options);
+	// Loading for a hull in the vessel frame: mass from draft, centre of gravity for GM target
+	// (<= 0: 0.08 * beam), gyration radii. Returns draft, mass, displacement, centre_of_gravity,
+	// gyration, km, gm, lcb, roll_period.
+	static godot::Dictionary estimate_loading(const godot::PackedVector3Array &vertices, const godot::PackedInt32Array &indices, double draft, double gm_target);
+	// Same quantities for a given centre of gravity.
+	static godot::Dictionary evaluate_loading(const godot::PackedVector3Array &vertices, const godot::PackedInt32Array &indices, double draft, const godot::Vector3 &centre_of_gravity);
+	// closure_error, volume, triangles, surface_area.
+	static godot::Dictionary get_hull_info(const godot::PackedVector3Array &vertices, const godot::PackedInt32Array &indices);
 	static double get_displaced_volume(const godot::PackedVector3Array &vertices, const godot::PackedInt32Array &indices, double draft);
 	// position: world (x, y, z) of the hull frame origin; gyration: radii of gyration about the
 	// hull x (pitch), y (yaw), z (roll) axes through the centre of mass.

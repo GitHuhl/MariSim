@@ -1,8 +1,32 @@
 # Vessel packs: modding design (proposal)
 
 Goal: anyone who can edit a text file, export a glTF from Blender and make folders can add a
-vessel. No compiling, no Godot editor, no project rebuild. Status: **design only**; nothing
-below is implemented yet. Decisions marked *(decide)* are open.
+vessel. No compiling, no Godot editor, no project rebuild.
+
+**Implemented:** pack loading from folders (or a bare `.glb`), `vessel.cfg` / `dynamics.cfg`
+(`[vessel]`, `[model]`, `[hydrostatics]`, `[wake]`), physics hull from a collision node or lofted
+from the model, loading estimated from the hull, collision nodes hidden from rendering,
+script detection (never run unless trusted), and the `marisim-vessel` tool (`list`, `check`,
+`init`). **Not yet:** propulsion / rudders / MMG (step 9), named attachment nodes, liveries,
+glTF extras, preview rendering in the checker, zips, content hashes.
+Decided: `.cfg` (ConfigFile) format; scripts off by default.
+
+## Quick start: I only have a .glb
+
+```sh
+nix-shell
+marisim-vessel init ~/models/my_ship.glb     # -> ~/.local/share/marisim/vessels/my_ship/
+```
+
+That copies the model into a new pack folder and writes `vessel.cfg` and `dynamics.cfg` with
+everything it worked out: which axis the bow points along, where the deck is, a closed physics
+hull lofted from the model, a draft, the mass at that draft, and a centre of gravity giving a
+safe GM. The report says what was estimated. Then edit the files (real draft, displacement,
+centre of gravity if you know them; `bow_axis` if the bow guess was wrong) and run
+`marisim-vessel check <folder>` again. A folder with nothing but the `.glb` in it also loads:
+the cfg files are optional, `init` just writes the estimates out so you can see and change them.
+
+For a better physics hull, add a mesh named `physics_hull` to the model (see below).
 
 ## Principles
 
@@ -45,12 +69,12 @@ harbour_tug/
 └── LICENSE               required for redistribution
 ```
 
-### File format *(decide)*
+### File format
 
-Proposal: Godot's `ConfigFile` (INI-like) for both `.cfg` files. It is read natively (no
-parser to maintain), allows `;` comments, sections, and typed values like `Vector3(0, 3.1, 0.5)`.
-Alternatives: TOML (nicer to write, needs a bundled parser) or JSON (no comments; hostile to
-hand editing). Units are always SI (m, kg, s, N) and degrees for angles.
+Godot's `ConfigFile` (INI-like) for both `.cfg` files: read natively, `;` comments, sections,
+typed values like `Vector3(0, 3.1, 0.5)`. Units are always SI (m, kg, s, N) and degrees for
+angles. Positions are in the **vessel frame**: origin on the keel at mid-length and mid-beam,
++Y up, +X starboard, -Z toward the bow.
 
 ### `vessel.cfg`
 
@@ -120,7 +144,7 @@ them visually instead of typing coordinates:
 
 | Node name pattern | Meaning |
 | --- | --- |
-| `physics_hull` | Mesh used as the physics hull if `physics_hull` points at the visual file |
+| `physics_hull*`, `*_physics`, `COL_*`, `*-col`, `*-colonly`, `*-convcolonly` | Physics hull (case-insensitive). Never rendered: the loader removes it from the visual scene. |
 | `prop_<name>`, `rudder_<name>`, `thruster_<name>` | Position/orientation of propulsion units (match `dynamics.cfg` sections) |
 | `bitt_*`, `fairlead_*` | Mooring points |
 | `light_<type>_*` | Navigation lights (`masthead`, `side_port`, `side_starboard`, `stern`, `anchor`, ...) |
@@ -137,12 +161,17 @@ Animations inside the glTF (cranes, ramps, radar) are played through the same na
 The physics model is a closed, outward-facing triangle mesh with 200–1000 triangles. Three ways
 to get one, from least to most effort for the modder:
 
-1. **Parametric:** `physics_hull="auto"` plus main dimensions in `dynamics.cfg`
-   (length, beam, depth, block coefficient): generated like `SimWorld.make_ship_hull`.
-2. **Generated from the visual model:** the checker voxelises the visual mesh (any
-   non-watertight game model), remeshes and decimates it to a closed hull, and writes
-   `model/<name>_physics.glb` for the modder to keep or tweak.
-3. **Hand-made:** modelled in Blender for best fidelity (bulb, skeg, keel).
+1. **Nothing:** the hull is *lofted* from the visual model. At 24 stations along the length and
+   10 heights from keel to deck, a horizontal ray is cast across the model and the outermost
+   port and starboard hits are kept; those rings form a closed hull of ≤ 1000 triangles. This
+   works for non-watertight game models (open decks, separate parts, intersecting meshes) and
+   ignores interiors. It can't represent multihulls (a catamaran becomes one wide hull) or
+   tunnels, so those need option 3.
+2. **A rough `physics_hull` shell:** if the named mesh isn't closed, only it is lofted, so the
+   superstructure, masts and cargo can't influence the hull.
+3. **A closed `physics_hull` mesh** (≤ 4000 triangles; 200–1000 is plenty): used exactly as
+   modelled, in the same Blender scene as the visual model so they line up. Winding is fixed
+   automatically.
 
 ## The checker
 
@@ -159,12 +188,14 @@ game) reports, in plain language:
 It also writes a preview: the ship floating in calm water and in a seaway, as PNG frames
 (same lavapipe path as the smoke test, so it works without a GPU).
 
-## Scripts *(decide)*
+## Scripts
 
-GDScript can't be sandboxed: a script can read files, open sockets and run programs. Proposal:
+GDScript can't be sandboxed: a script can read files, open sockets and run programs. Decided:
 
-- Scripts live in `scripts/` and are **off by default**. Enabling a pack with scripts asks the
-  user once ("this pack contains code: only enable packs you trust").
+- Scripts live in `scripts/` and are **off by default**: a pack's scripts only run once its id
+  is listed as trusted in `user://trusted_vessel_packs.cfg` (`[trusted]` section,
+  `pack.id=true`); the game will ask once ("this pack contains code: only enable packs you
+  trust"). Until the script API exists, scripts are detected and reported but never run.
 - Scripts get a small documented API: read vessel state, set *visual* things (lights,
   animations, sounds, custom instrument displays), and send the same control inputs a player
   can. They can't write physics state, which keeps simulation deterministic for multiplayer.

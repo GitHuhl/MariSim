@@ -12,7 +12,8 @@ Non-negotiable for the author: realistic wakes (Kelvin wake, bow/stern waves, tu
 | 2. CPU wave sampler | **Done.** `OceanSampler` (C++) reproduces the GPU ocean: 0.04 % RMS / 4 mm max vs. the GPU texture, checked texel by texel on every smoke run; buoys rendered on the GPU water confirm it visually. See *CPU wave sampler* below. |
 | 3. Triangle-buoyancy hull | **Done.** `SimWorld` (C++): fixed-step physics that owns the clock, Kerner-style triangle hull forces, floating origin end to end. Matches closed-form hydrostatics (see *Hull physics* below); a 60 m ship floats in the scene's Hs ≈ 6 m sea 7700 km from the origin. |
 | 4. Ribbon wake + slick | **Done.** Wake ribbons recorded by physics, drawn into a wake mask the water shader reads: foam that ages into lace, glassy slick (short-wave normals, whitecaps and roughness suppressed), turquoise bubbles. Mask checked numerically against the ribbon model in the smoke test. See *Wake* below. |
-| 5–9 | Not started. Vessel modding is designed in [`MODDING.md`](MODDING.md). |
+| Vessel packs | **Loader done** (ahead of the build order, so later steps test on real packs): drop-in folders or bare `.glb` files, `.cfg` overrides, physics hull from a `physics_hull` node (hidden from rendering) or lofted from any game model, loading estimated from the hull, `marisim-vessel list/check/init`. See [`MODDING.md`](MODDING.md). |
+| 5–9 | Not started. |
 
 ### Decisions taken
 
