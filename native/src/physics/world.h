@@ -7,6 +7,7 @@
 // Deterministic: the same sequence of steps from the same initial state gives bit-identical
 // results. Pure C++.
 
+#include "../ocean/wake_sim.h"
 #include "../ocean/wave_field.h"
 #include "hull.h"
 #include "hydro.h"
@@ -109,6 +110,11 @@ private:
 	std::vector<double> cascade_times;
 	std::vector<HullBody> bodies;
 };
+
+// Ship-wave source for body `b` (plan step 5): the hull's immersion depth below the
+// undisturbed ocean surface, rasterised onto world cells of size `cell` (deepest point per
+// cell, i.e. the hull bottom). Uses the vertex depths from the body's last physics step.
+ocean::PressurePatch hull_pressure_patch(const HullBody &b, double cell);
 
 // Volume of the hull below a flat waterline at height `draft` above the hull frame origin,
 // hull upright. mass = density * volume floats the hull at that draft.

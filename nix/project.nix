@@ -48,12 +48,14 @@ let
       flags="-std=c++17 -O2 -fno-exceptions -Wall -Wextra -Werror -Isrc"
       $CXX $flags src/ocean/*.cpp tests/test_ocean.cpp -o test_ocean
       $CXX $flags src/ocean/*.cpp src/physics/*.cpp tests/test_physics.cpp -o test_physics
+      $CXX $flags src/ocean/*.cpp tests/test_wake_waves.cpp -o test_wake_waves
       ./test_ocean | tee test_ocean.log
       ./test_physics | tee test_physics.log
+      ./test_wake_waves | tee test_wake_waves.log
       runHook postBuild
     '';
     installPhase = ''
-      install -Dm644 -t $out test_ocean.log test_physics.log
+      install -Dm644 -t $out test_ocean.log test_physics.log test_wake_waves.log
     '';
   };
 

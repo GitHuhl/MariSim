@@ -471,6 +471,26 @@ void test_estimate_loading() {
 			draft, s.mass / 1000, s.centre_of_gravity.y, s.gm, s.roll_period, r.hull.triangle_count());
 }
 
+void test_hull_pressure_patch() {
+	// Box at draft T in flat water: immersion depth T over its footprint, 0 outside.
+	World w = box_world(2.0, T, 0.0, no_damping());
+	w.step();
+	const double cell = 0.5;
+	const marisim::ocean::PressurePatch p = hull_pressure_patch(w.body(0), cell);
+	double area = 0.0, max_err = 0.0;
+	for (int j = 0; j < p.height; ++j) {
+		for (int i = 0; i < p.width; ++i) {
+			const double d = p.depth[size_t(j) * p.width + i];
+			if (d > 0.0) {
+				area += cell * cell;
+				max_err = std::max(max_err, std::abs(d - T));
+			}
+		}
+	}
+	check(std::abs(area - L * B) < 0.02 * L * B, "pressure patch covers the hull footprint (m2)", area, L * B);
+	check(max_err < 0.01, "pressure patch depth = draft under a flat-bottomed hull (m)", max_err, 0.01);
+}
+
 } // namespace
 
 int main() {
@@ -483,6 +503,7 @@ int main() {
 	test_advance_clock();
 	test_wake_trail();
 	test_hull_from_mesh();
+	test_hull_pressure_patch();
 	test_estimate_loading();
 	test_thrust_and_wake_in_world();
 	test_waves_determinism_and_translation();

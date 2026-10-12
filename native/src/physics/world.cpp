@@ -129,6 +129,66 @@ int World::advance(double elapsed, int max_steps) {
 	return n;
 }
 
+ocean::PressurePatch hull_pressure_patch(const HullBody &b, double cell) {
+	ocean::PressurePatch p;
+	const HydroWorkspace &ws = b.workspace;
+	if (ws.world_vertices.empty() || ws.depth.size() != ws.world_vertices.size()) {
+		return p;
+	}
+	// Cell bounds of the submerged part.
+	double x0 = 1e300, x1 = -1e300, z0 = 1e300, z1 = -1e300;
+	for (size_t i = 0; i < ws.world_vertices.size(); ++i) {
+		if (ws.depth[i] > 0.0) {
+			x0 = std::min(x0, ws.world_vertices[i].x);
+			x1 = std::max(x1, ws.world_vertices[i].x);
+			z0 = std::min(z0, ws.world_vertices[i].z);
+			z1 = std::max(z1, ws.world_vertices[i].z);
+		}
+	}
+	if (x0 > x1) {
+		return p; // out of the water
+	}
+	p.x0 = int64_t(std::floor(x0 / cell)) - 1;
+	p.z0 = int64_t(std::floor(z0 / cell)) - 1;
+	p.width = int(std::floor(x1 / cell) - p.x0) + 2;
+	p.height = int(std::floor(z1 / cell) - p.z0) + 2;
+	p.depth.assign(size_t(p.width) * p.height, 0.0f);
+
+	const std::vector<int> &idx = b.hull.indices;
+	for (size_t t = 0; t + 2 < idx.size(); t += 3) {
+		const Vec3 &a = ws.world_vertices[idx[t]], &bb = ws.world_vertices[idx[t + 1]], &c = ws.world_vertices[idx[t + 2]];
+		const double da = ws.depth[idx[t]], db = ws.depth[idx[t + 1]], dc = ws.depth[idx[t + 2]];
+		if (da <= 0.0 && db <= 0.0 && dc <= 0.0) {
+			continue;
+		}
+		// Barycentric rasterisation in the horizontal plane; near-vertical faces project to
+		// slivers and are covered by the bottom anyway.
+		const double det = (bb.x - a.x) * (c.z - a.z) - (c.x - a.x) * (bb.z - a.z);
+		if (std::abs(det) < 1e-9) {
+			continue;
+		}
+		const int64_t ci0 = int64_t(std::floor(std::min({ a.x, bb.x, c.x }) / cell)), ci1 = int64_t(std::floor(std::max({ a.x, bb.x, c.x }) / cell));
+		const int64_t cj0 = int64_t(std::floor(std::min({ a.z, bb.z, c.z }) / cell)), cj1 = int64_t(std::floor(std::max({ a.z, bb.z, c.z }) / cell));
+		for (int64_t cj = cj0; cj <= cj1; ++cj) {
+			for (int64_t ci = ci0; ci <= ci1; ++ci) {
+				const double px = (ci + 0.5) * cell, pz = (cj + 0.5) * cell;
+				const double u = ((px - a.x) * (c.z - a.z) - (c.x - a.x) * (pz - a.z)) / det;
+				const double v = ((bb.x - a.x) * (pz - a.z) - (px - a.x) * (bb.z - a.z)) / det;
+				if (u < 0.0 || v < 0.0 || u + v > 1.0) {
+					continue;
+				}
+				const double d = da + u * (db - da) + v * (dc - da);
+				const int64_t i = ci - p.x0, j = cj - p.z0;
+				if (d > 0.0 && i >= 0 && j >= 0 && i < p.width && j < p.height) {
+					float &cellv = p.depth[size_t(j) * p.width + size_t(i)];
+					cellv = std::max(cellv, float(d));
+				}
+			}
+		}
+	}
+	return p;
+}
+
 double displaced_volume_at_draft(const HullMesh &hull, double draft, const HydroParams &params) {
 	BodyKinematics k;
 	k.rotation = Mat3();
