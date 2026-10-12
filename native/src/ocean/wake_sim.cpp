@@ -165,26 +165,50 @@ KelvinMeasurement measure_kelvin(const std::vector<double> &heights, int size, d
 	const double reach = 0.5 * size * cell * (1.0 - 0.15); // distance from the centre kept clear of the sponge
 	const double step = 0.25 * cell;
 
-	// Transverse wavelength: zero crossings of the centreline profile.
+	// Transverse wavelength: the dominant periodic component of the centreline profile
+	// (Hann-windowed spectral peak over candidate wavelengths), which ignores short ripples
+	// riding on the transverse waves.
 	std::vector<double> prof;
 	const double s0 = 2.0 * lambda, s1 = std::min(s0 + 6.0 * lambda, reach);
 	for (double sb = s0; sb <= s1; sb += step) {
 		prof.push_back(sample(sb, 0.0));
 	}
-	double mean = 0.0;
-	for (double v : prof) {
-		mean += v;
-	}
-	mean /= std::max<size_t>(1, prof.size());
-	std::vector<double> crossings;
-	for (size_t i = 1; i < prof.size(); ++i) {
-		const double a = prof[i - 1] - mean, b = prof[i] - mean;
-		if ((a < 0.0) != (b < 0.0)) {
-			crossings.push_back(s0 + (i - 1 + a / (a - b)) * step);
+	if (prof.size() > 8) {
+		double mean = 0.0;
+		for (double v : prof) {
+			mean += v;
 		}
-	}
-	if (crossings.size() >= 3) {
-		m.transverse_wavelength = 2.0 * (crossings.back() - crossings.front()) / (crossings.size() - 1);
+		mean /= prof.size();
+		const double span = (prof.size() - 1) * step;
+		auto power = [&](double wl) {
+			double re = 0.0, im = 0.0;
+			for (size_t i = 0; i < prof.size(); ++i) {
+				const double w = 0.5 - 0.5 * std::cos(2.0 * M_PI * i / (prof.size() - 1));
+				const double ph = 2.0 * M_PI * (i * step) / wl;
+				re += w * (prof[i] - mean) * std::cos(ph);
+				im += w * (prof[i] - mean) * std::sin(ph);
+			}
+			return re * re + im * im;
+		};
+		// Coarse scan from 4 cells to half the window, then refine around the peak.
+		double best = 0.0, best_wl = 0.0;
+		for (double wl = 4.0 * cell; wl <= 0.5 * span; wl *= 1.01) {
+			const double p = power(wl);
+			if (p > best) {
+				best = p;
+				best_wl = wl;
+			}
+		}
+		for (double wl = best_wl * 0.98; wl <= best_wl * 1.02; wl += best_wl * 0.0005) {
+			const double p = power(wl);
+			if (p > best) {
+				best = p;
+				m.transverse_wavelength = wl;
+			}
+		}
+		if (m.transverse_wavelength == 0.0) {
+			m.transverse_wavelength = best_wl;
+		}
 	}
 
 	// Kelvin angle: the cusp lines bounding the wake. At each downstream station, build the

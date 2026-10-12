@@ -13,7 +13,8 @@ Non-negotiable for the author: realistic wakes (Kelvin wake, bow/stern waves, tu
 | 3. Triangle-buoyancy hull | **Done.** `SimWorld` (C++): fixed-step physics that owns the clock, Kerner-style triangle hull forces, floating origin end to end. Matches closed-form hydrostatics (see *Hull physics* below); a 60 m ship floats in the scene's Hs ≈ 6 m sea 7700 km from the origin. |
 | 4. Ribbon wake + slick | **Done.** Wake ribbons recorded by physics, drawn into a wake mask the water shader reads: foam that ages into lace, glassy slick (short-wave normals, whitecaps and roughness suppressed), turquoise bubbles. Mask checked numerically against the ribbon model in the smoke test. See *Wake* below. |
 | Vessel packs | **Loader done** (ahead of the build order, so later steps test on real packs): drop-in folders or bare `.glb` files, `.cfg` overrides, physics hull from a `physics_hull` node (hidden from rendering) or lofted from any game model, loading estimated from the hull, `marisim-vessel list/check/init`. See [`MODDING.md`](MODDING.md). |
-| 5–9 | Not started. |
+| 5. Ship waves (Kelvin) | **Done.** eWave solver (exact dispersion) on a 512² × 0.5 m GPU grid following the ship, driven by hull pressure patches; Kelvin half-angle and transverse wavelength 2πU²/g validated on the CPU reference, on the GPU (matches the CPU to 0.003 %), and end to end for the demo ship. See *Ship waves* below. |
+| 6–9 | Not started. **Next priority after 5: horizon LOD** — the rendered water mesh is only 512 m across (see below). |
 
 ### Decisions taken
 
@@ -55,6 +56,27 @@ Visual / integration (`tests/hull_float.tscn`, in the smoke test): ship and buoy
 - **Water shader.** Slick damps cascades by tile length (< 20 m fully, > 80 m untouched), cuts Jacobian whitecap foam, and lowers roughness; the custom `light()` now uses a per-fragment `surface_roughness` so the slick actually reads as glassy. Foam density is thresholded against world-anchored noise, so wake foam breaks into lace and disappears as it ages. Bubbles tint toward turquoise.
 - Limits: mask resolution is 1 m/texel (lace detail comes from the shader noise, so it stays sharp); foam doesn't yet move with wave orbital motion beyond following the surface; intensity is speed-based until propulsion exists.
 
+### Ship waves (step 5)
+
+- **Solver (`ocean/wake_sim.*`, GPU `assets/wake/`).** eWave (Tessendorf): height h and velocity potential φ, each Fourier mode advanced exactly over dt (`ω² = g k tanh(k·depth)`), so dispersion is exact at every resolved wavelength and any dt is stable. Hull pressure enters φ in real space, a sponge border absorbs outgoing waves, weak viscosity damps the shortest waves. The grid scrolls by whole cells (waves stay fixed in world space). GPU passes: scroll+source+sponge, forward FFT (rows, transpose, rows; spectrum stays transposed), propagate, inverse FFT, normalise + write height/slope texture. All barrier-using shaders keep threads in uniform control flow.
+- **Source (`hull_pressure_patch`).** Hull immersion depth `d` rasterised onto world cells (4×4 supersampled, deepest point per sample), `p = ρ g d`. Depth is measured against a plane fitted to the ambient surface over the hull, so swell passing under a ship isn't re-radiated (a unit test pins a hull in Hs ≈ 6 m seas: only 3 % of the source change is non-planar). Forward speed, heave, pitch and roll all radiate; at rest the hull settles into a static dent of its draft (hidden under the hull).
+- **Rendering.** `ShipWaves` steps the GPU solver on the physics clock (60 Hz) for tracked bodies, grid centred 64 m behind the focus ship; `water.gdshader` adds height and slope. Ships never feel their own waves.
+- **Validation.**
+  - CPU (unit tests): exact standing-wave dispersion (4e-14), scrolling exact, bit-identical runs, dent = draft, Wigley hull at Fr 0.28: **half-angle 19.18° (Kelvin 19.47°), transverse wavelength 5.763 m (theory 5.764 m)**; a small fast source (Fr 1.17) is narrower (16.9°), the Rabaud–Moisy effect.
+  - GPU vs CPU (`tests/wake_waves_gpu.gd`, smoke): 0.003 % RMS after 875 steps; GPU wake 19.59°, 5.746 m.
+  - End to end (`tests/ship_waves.tscn`, smoke): the demo coaster under thrust in calm water, at 4.78 m/s: **20.17°, 14.60 m (theory 14.61 m)**.
+  - The cusp-line angle is measured as the slope of a line through the outermost strong amplitude ridge (independent of where along the hull the V starts); the wavelength as the dominant centreline component.
+- **Lessons recorded:** the measured "Kelvin angle" is the cusp envelope only at low Froude number (bright cusps close in at high Fr); a Gaussian source barely makes waves at low Fr (real hulls have sharp ends); ships in a seaway make legitimately unsteady wakes, so theory is checked in calm water; the wave solver must see the hull move every wave step (fast-forward by interleaving physics and wave steps).
+- **Open:**
+  - Amplitude: the pressure-patch model puts the full draft at the surface, so short diverging waves are probably too high. `ShipWaves.amplitude` scales it; a depth-attenuated source (e^(-k·T) style) would be more faithful. Tune against footage.
+  - Nested fine grid near the hull (plan: 0.2 m) not yet; one 0.5 m grid of 256 m.
+  - Other ships feeling these waves needs GPU readback, which would make physics depend on the GPU (non-deterministic across hardware). For multiplayer, run a coarse CPU copy (`WakeSim`) for interaction instead. Not done yet.
+  - Under a centreline thrust the demo ship slowly turns (~0.4° per 25 s): a small physics asymmetry to look at (lofted/kept hull symmetry, integration).
+
+### Rendered water extent (correction)
+
+The water mesh (`clipmap_high.obj`) is 512 m across (±256 m around the camera), not ~7.7 km as first noted (the ×15 transform belongs to the spray emitter). Vertex spacing is 0.25 m out to ~64 m, 1 m beyond. The ocean is endless (the mesh follows the camera, waves are defined everywhere) but the visible sea ends 256 m out: the horizon LOD item matters soon.
+
 Known gaps, by the step that should take them:
 - Added mass is not modelled (heave/roll periods are the dry-mass ones; real ships are 10–30 % slower). Add with step 9 (MMG uses it too).
 - Water is treated as at rest: wave orbital velocities don't enter the drag terms yet (needs ∂D/∂t from the ocean; one more FFT layer).
@@ -71,6 +93,7 @@ Changes made to the imported GodotOceanWaves code (anything not listed is unmodi
 - `assets/water/wave_generator.gd`: displacement texture gets `TEXTURE_USAGE_CAN_COPY_FROM_BIT` so it can be read back (GPU-vs-CPU test, later the local wake sim).
 - Physics clock and floating origin: `wave_cascade_parameters.gd` gains `time_offset`; `water.gd` gains `set_wave_time()` (cascade time = `time_offset` + physics time) and `set_origin_offset()` (per-cascade `map_offsets` uniform); `wave_generator.gd`'s `update()` takes `advance_time`; `water.gdshader` and `sea_spray_particle.gdshader` add `map_offsets[i]` to their texture coordinates. Without these calls everything behaves as upstream.
 - Wake (step 4): `water.gdshader` gains a `wake` uniform group (mask, rect, lace noise, bubble colour, slick strength/roughness), composes wake foam/slick/bubbles, damps short cascades under the slick, and its `light()` uses the new `surface_roughness` varying instead of the material-wide `roughness`. With no mask set it renders exactly as before.
+- Ship waves (step 5): `water.gdshader` gains a `ship_waves` uniform group (height/slope texture and its render-space rect); it adds the height to vertices and the slope to the normal gradient. Without a texture it renders as before.
 - `project.godot`: renamed to MariSim, feature tag 4.6; other `.import` / `.uid` changes are Godot's own 4.3 → 4.6 migration.
 - `README.md` moved to `docs/upstream/GodotOceanWaves-README.md`.
 

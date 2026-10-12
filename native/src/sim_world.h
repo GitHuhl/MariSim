@@ -82,6 +82,8 @@ public:
 	godot::Array get_body_wake_arrays(int id) const;
 	// Wake tuning: start width (m), spread (m per sqrt(s)), max age (s).
 	void set_body_wake(int id, double start_width, double spread, double max_age);
+	// Ship-wave source: hull immersion depth on world cells of size `cell` (see WakeWaveSim).
+	godot::Dictionary get_body_pressure_patch(int id, double cell) const;
 
 private:
 	marisim::physics::World world;

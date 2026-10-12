@@ -152,12 +152,51 @@ ocean::PressurePatch hull_pressure_patch(const HullBody &b, double cell) {
 	p.z0 = int64_t(std::floor(z0 / cell)) - 1;
 	p.width = int(std::floor(x1 / cell) - p.x0) + 2;
 	p.height = int(std::floor(z1 / cell) - p.z0) + 2;
-	p.depth.assign(size_t(p.width) * p.height, 0.0f);
 
+	// Immersion is measured against a plane fitted (least squares) to the ambient surface at
+	// the hull's vertices, not against the local surface: otherwise ambient waves passing
+	// under the hull would enter the source and be re-radiated as a halo of scattered waves.
+	// Everything the hull does relative to the sea (forward speed, heave, pitch, roll) remains.
+	const size_t nv = ws.world_vertices.size();
+	double cx = 0.0, cz = 0.0;
+	for (size_t i = 0; i < nv; ++i) {
+		cx += ws.world_vertices[i].x;
+		cz += ws.world_vertices[i].z;
+	}
+	cx /= nv;
+	cz /= nv;
+	double sxx = 0, sxz = 0, szz = 0, se = 0, sxe = 0, sze = 0;
+	for (size_t i = 0; i < nv; ++i) {
+		const double x = ws.world_vertices[i].x - cx, z = ws.world_vertices[i].z - cz;
+		const double eta = ws.depth[i] + ws.world_vertices[i].y; // ambient surface height there
+		sxx += x * x;
+		sxz += x * z;
+		szz += z * z;
+		se += eta;
+		sxe += x * eta;
+		sze += z * eta;
+	}
+	const double det2 = sxx * szz - sxz * sxz;
+	const double pa = se / nv;
+	const double pb = det2 > 1e-12 ? (sxe * szz - sze * sxz) / det2 : 0.0;
+	const double pc = det2 > 1e-12 ? (sze * sxx - sxe * sxz) / det2 : 0.0;
+	std::vector<double> plane_depth(nv);
+	for (size_t i = 0; i < nv; ++i) {
+		const Vec3 &v = ws.world_vertices[i];
+		plane_depth[i] = pa + pb * (v.x - cx) + pc * (v.z - cz) - v.y;
+	}
+
+	// Rasterise at SS x SS samples per cell (deepest point per sample, i.e. the hull bottom),
+	// then average: a hull edge moving across the grid changes the source smoothly instead of
+	// switching whole cells on and off, which would radiate grid-scale noise.
+	constexpr int SS = 4;
+	const double sub = cell / SS;
+	const int sw = p.width * SS, sh = p.height * SS;
+	std::vector<float> fine(size_t(sw) * sh, 0.0f);
 	const std::vector<int> &idx = b.hull.indices;
 	for (size_t t = 0; t + 2 < idx.size(); t += 3) {
 		const Vec3 &a = ws.world_vertices[idx[t]], &bb = ws.world_vertices[idx[t + 1]], &c = ws.world_vertices[idx[t + 2]];
-		const double da = ws.depth[idx[t]], db = ws.depth[idx[t + 1]], dc = ws.depth[idx[t + 2]];
+		const double da = plane_depth[idx[t]], db = plane_depth[idx[t + 1]], dc = plane_depth[idx[t + 2]];
 		if (da <= 0.0 && db <= 0.0 && dc <= 0.0) {
 			continue;
 		}
@@ -167,23 +206,37 @@ ocean::PressurePatch hull_pressure_patch(const HullBody &b, double cell) {
 		if (std::abs(det) < 1e-9) {
 			continue;
 		}
-		const int64_t ci0 = int64_t(std::floor(std::min({ a.x, bb.x, c.x }) / cell)), ci1 = int64_t(std::floor(std::max({ a.x, bb.x, c.x }) / cell));
-		const int64_t cj0 = int64_t(std::floor(std::min({ a.z, bb.z, c.z }) / cell)), cj1 = int64_t(std::floor(std::max({ a.z, bb.z, c.z }) / cell));
-		for (int64_t cj = cj0; cj <= cj1; ++cj) {
-			for (int64_t ci = ci0; ci <= ci1; ++ci) {
-				const double px = (ci + 0.5) * cell, pz = (cj + 0.5) * cell;
+		const double ox = p.x0 * cell, oz = p.z0 * cell;
+		const int si0 = std::max(0, int(std::floor((std::min({ a.x, bb.x, c.x }) - ox) / sub)));
+		const int si1 = std::min(sw - 1, int(std::floor((std::max({ a.x, bb.x, c.x }) - ox) / sub)));
+		const int sj0 = std::max(0, int(std::floor((std::min({ a.z, bb.z, c.z }) - oz) / sub)));
+		const int sj1 = std::min(sh - 1, int(std::floor((std::max({ a.z, bb.z, c.z }) - oz) / sub)));
+		for (int sj = sj0; sj <= sj1; ++sj) {
+			for (int si = si0; si <= si1; ++si) {
+				const double px = ox + (si + 0.5) * sub, pz = oz + (sj + 0.5) * sub;
 				const double u = ((px - a.x) * (c.z - a.z) - (c.x - a.x) * (pz - a.z)) / det;
 				const double v = ((bb.x - a.x) * (pz - a.z) - (px - a.x) * (bb.z - a.z)) / det;
 				if (u < 0.0 || v < 0.0 || u + v > 1.0) {
 					continue;
 				}
 				const double d = da + u * (db - da) + v * (dc - da);
-				const int64_t i = ci - p.x0, j = cj - p.z0;
-				if (d > 0.0 && i >= 0 && j >= 0 && i < p.width && j < p.height) {
-					float &cellv = p.depth[size_t(j) * p.width + size_t(i)];
-					cellv = std::max(cellv, float(d));
+				if (d > 0.0) {
+					float &f = fine[size_t(sj) * sw + si];
+					f = std::max(f, float(d));
 				}
 			}
+		}
+	}
+	p.depth.assign(size_t(p.width) * p.height, 0.0f);
+	for (int j = 0; j < p.height; ++j) {
+		for (int i = 0; i < p.width; ++i) {
+			double sum = 0.0;
+			for (int q = 0; q < SS; ++q) {
+				for (int r = 0; r < SS; ++r) {
+					sum += fine[size_t(j * SS + q) * sw + (i * SS + r)];
+				}
+			}
+			p.depth[size_t(j) * p.width + i] = float(sum / (SS * SS));
 		}
 	}
 	return p;

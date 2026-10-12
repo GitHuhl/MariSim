@@ -30,10 +30,22 @@ uniform vec3 wake_bubble_color : source_color = vec3(0.12, 0.5, 0.47);
 uniform float wake_slick_strength : hint_range(0.0, 1.0) = 0.9;
 uniform float wake_slick_roughness : hint_range(0.0, 1.0) = 0.12;
 
+group_uniforms ship_waves; // Kelvin wakes etc.: height field from assets/wake/ship_waves.gd (h, dh/dx, dh/dz).
+uniform sampler2D ship_waves : hint_default_black, filter_linear, repeat_disable;
+uniform vec4 ship_waves_rect = vec4(0.0, 0.0, 1.0, 1.0); // render-space min corner (x, z), size (x, z)
+
 varying float wave_height;
 varying float foam_factor;
 varying float fresnel;
 varying float surface_roughness;
+
+// Ship waves at render-space rest position xz: (height, dh/dx, dh/dz), faded out at the grid edge.
+vec3 ship_wave(vec2 xz) {
+	vec2 uv = (xz - ship_waves_rect.xy) / ship_waves_rect.zw;
+	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec3(0.0);
+	vec2 edge = min(uv, 1.0 - uv);
+	return textureLod(ship_waves, uv, 0.0).xyz * smoothstep(0.0, 0.05, min(edge.x, edge.y));
+}
 
 void vertex() {
 	UV = VERTEX.xz;
@@ -46,6 +58,7 @@ void vertex() {
 		displacement += texture(displacements, vec3(UV*scales.xy + map_offsets[i].xy, float(i))).xyz * scales.z;
 	}
 	VERTEX += displacement * distance_factor;
+	VERTEX.y += ship_wave(UV).x;
 	wave_height = displacement.y;
 }
 
@@ -106,6 +119,7 @@ void fragment() {
 		g.z *= 1.0 - 0.8 * slick;
 		gradient += g;
 	}
+	gradient.xy += ship_wave(UV).yz;
 
 	foam_factor = smoothstep(0.0, 1.0, gradient.z*0.75) * exp(-dist*0.0075);
 	// Wake foam: density thresholded against world-anchored noise, so aging foam breaks into lace.

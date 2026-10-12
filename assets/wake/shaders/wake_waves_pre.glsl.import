@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://dvl8pgjv6sagf"
+path="res://.godot/imported/wake_waves_pre.glsl-82ec8ba34df4f7e804486b99aaa300e8.res"
+
+[deps]
+
+source_file="res://assets/wake/shaders/wake_waves_pre.glsl"
+dest_files=["res://.godot/imported/wake_waves_pre.glsl-82ec8ba34df4f7e804486b99aaa300e8.res"]
+
+[params]
+

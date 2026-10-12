@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bphj6s0hu3f1f"
+path="res://.godot/imported/wake_waves_fft_rows.glsl-2d0534149432fa22a816ed322b3f3f1d.res"
+
+[deps]
+
+source_file="res://assets/wake/shaders/wake_waves_fft_rows.glsl"
+dest_files=["res://.godot/imported/wake_waves_fft_rows.glsl-2d0534149432fa22a816ed322b3f3f1d.res"]
+
+[params]
+

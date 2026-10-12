@@ -489,6 +489,73 @@ void test_hull_pressure_patch() {
 	}
 	check(std::abs(area - L * B) < 0.02 * L * B, "pressure patch covers the hull footprint (m2)", area, L * B);
 	check(max_err < 0.01, "pressure patch depth = draft under a flat-bottomed hull (m)", max_err, 0.01);
+
+	// In waves, the source follows the hull relative to the sea, not the waves passing under it.
+	// Pin a ship in the scene's seas (Hs ~6 m) and let the waves move for 1.5 s: the change of
+	// its source between the two moments must be a plane (the fitted surface moving), with no
+	// wave pattern left in it. A source taken against the local surface would keep the swell.
+	World ww = wave_world({ 0, 0, 0 });
+	HullBody &bw = ww.body(0);
+	const BodyState pinned = bw.state;
+	auto pinned_patch = [&]() {
+		bw.state = pinned;
+		bw.previous = pinned;
+		ww.step();
+		bw.state = pinned;
+		return hull_pressure_patch(bw, cell);
+	};
+	const marisim::ocean::PressurePatch p1 = pinned_patch();
+	for (int i = 0; i < 180; ++i) {
+		pinned_patch();
+	}
+	const marisim::ocean::PressurePatch p2 = pinned_patch();
+	// Difference on cells deep under both, then remove its best-fit plane.
+	std::vector<double> xs, zs, ds;
+	for (int j = 0; j < p1.height; ++j) {
+		for (int i = 0; i < p1.width; ++i) {
+			const int64_t wi = p1.x0 + i, wj = p1.z0 + j;
+			const int64_t i2 = wi - p2.x0, j2 = wj - p2.z0;
+			if (i2 < 0 || j2 < 0 || i2 >= p2.width || j2 >= p2.height) {
+				continue;
+			}
+			const double d1 = p1.depth[size_t(j) * p1.width + i], d2 = p2.depth[size_t(j2) * p2.width + i2];
+			if (d1 > 1.0 && d2 > 1.0) {
+				xs.push_back(double(wi));
+				zs.push_back(double(wj));
+				ds.push_back(d2 - d1);
+			}
+		}
+	}
+	double mx = 0, mz = 0, md = 0;
+	for (size_t k = 0; k < ds.size(); ++k) {
+		mx += xs[k];
+		mz += zs[k];
+		md += ds[k];
+	}
+	mx /= ds.size();
+	mz /= ds.size();
+	md /= ds.size();
+	double sxx = 0, sxz = 0, szz = 0, sxd = 0, szd = 0;
+	for (size_t k = 0; k < ds.size(); ++k) {
+		const double x = xs[k] - mx, z = zs[k] - mz, d = ds[k] - md;
+		sxx += x * x;
+		sxz += x * z;
+		szz += z * z;
+		sxd += x * d;
+		szd += z * d;
+	}
+	const double det = sxx * szz - sxz * sxz;
+	const double b = (sxd * szz - szd * sxz) / det, c = (szd * sxx - sxd * sxz) / det;
+	double rms = 0.0, change = 0.0;
+	for (size_t k = 0; k < ds.size(); ++k) {
+		const double r = ds[k] - md - b * (xs[k] - mx) - c * (zs[k] - mz);
+		rms += r * r;
+		change += ds[k] * ds[k];
+	}
+	rms = std::sqrt(rms / ds.size());
+	change = std::sqrt(change / ds.size());
+	std::printf("INFO pinned hull in Hs ~6 m seas: source change RMS %.3f m, non-planar part %.4f m (%.1f%%)\n", change, rms, 100.0 * rms / change);
+	check(change > 0.05 && rms < 0.05 * change, "source ignores waves passing under the hull (non-planar share of change)", rms / change, 0.05);
 }
 
 } // namespace

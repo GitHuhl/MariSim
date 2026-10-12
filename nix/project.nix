@@ -64,7 +64,8 @@ let
   # render texel by texel, and renders the main scene, the buoy scene and
   # the floating-hull scene (which asserts the ship floats) and the wake scene
   # (which checks the wake mask against the ribbon model), runs the vessel-pack
-  # checker and the vessel-pack scene, writing frames to
+  # checker, the vessel-pack scene, the GPU ship-wave test and the ship-wave scene
+  # (which checks a real ship's Kelvin wake), writing frames to
   # $MARISIM_SMOKE_OUT (default ./smoke-out). Fails on any
   # script/shader/engine error. If native/bin has no library yet, the
   # Nix-built one is installed there (a local scons build is never replaced).
@@ -133,6 +134,14 @@ let
       mkdir -p "$out/vessels"
       gd --resolution 1280x720 --fixed-fps 30 --quit-after 1000 \
         --write-movie "$out/vessels/frame.png" res://tests/vessels.tscn 2>&1 | tee -a "$log"
+
+      echo ">> ship waves: GPU solver vs CPU reference, Kelvin angle and wavelength"
+      gd -s res://tests/wake_waves_gpu.gd 2>&1 | tee -a "$log"
+
+      echo ">> ship waves scene: demo ship's own Kelvin wake on the water -> $out/ship_waves"
+      mkdir -p "$out/ship_waves"
+      gd --resolution 1280x720 --fixed-fps 30 --quit-after 1000 \
+        --write-movie "$out/ship_waves/frame.png" res://tests/ship_waves.tscn 2>&1 | tee -a "$log"
 
       # Ignored: the ambient audio loops' WAV playbacks are still referenced
       # when --quit-after exits on the dummy audio driver (exit-time only).

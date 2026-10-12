@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bcsebuychk6xv"
+path="res://.godot/imported/wake_waves_transpose.glsl-cddb1efae2421fad1d8914a6f38cfec1.res"
+
+[deps]
+
+source_file="res://assets/wake/shaders/wake_waves_transpose.glsl"
+dest_files=["res://.godot/imported/wake_waves_transpose.glsl-cddb1efae2421fad1d8914a6f38cfec1.res"]
+
+[params]
+

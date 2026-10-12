@@ -111,9 +111,10 @@ private:
 	std::vector<HullBody> bodies;
 };
 
-// Ship-wave source for body `b` (plan step 5): the hull's immersion depth below the
-// undisturbed ocean surface, rasterised onto world cells of size `cell` (deepest point per
-// cell, i.e. the hull bottom). Uses the vertex depths from the body's last physics step.
+// Ship-wave source for body `b` (plan step 5): the hull's immersion depth below the ambient
+// ocean surface (a plane fitted to it over the hull, so passing waves aren't re-radiated),
+// rasterised onto world cells of size `cell` (deepest point per cell, i.e. the hull bottom,
+// 4x4 supersampled). Uses the vertex positions and depths from the body's last physics step.
 ocean::PressurePatch hull_pressure_patch(const HullBody &b, double cell);
 
 // Volume of the hull below a flat waterline at height `draft` above the hull frame origin,

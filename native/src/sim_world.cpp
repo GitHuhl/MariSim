@@ -1,6 +1,7 @@
 #include "sim_world.h"
 
 #include "physics/mesh_hull.h"
+#include "wake_wave_sim.h"
 
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/error_macros.hpp>
@@ -98,6 +99,7 @@ void SimWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_body_external_force", "id", "force", "point"), &SimWorld::set_body_external_force);
 	ClassDB::bind_method(D_METHOD("get_body_wake_arrays", "id"), &SimWorld::get_body_wake_arrays);
 	ClassDB::bind_method(D_METHOD("set_body_wake", "id", "start_width", "spread", "max_age"), &SimWorld::set_body_wake);
+	ClassDB::bind_method(D_METHOD("get_body_pressure_patch", "id", "cell"), &SimWorld::get_body_pressure_patch);
 }
 
 void SimWorld::set_fixed_dt(double dt) {
@@ -404,4 +406,10 @@ Dictionary SimWorld::get_hull_info(const PackedVector3Array &vertices, const Pac
 	d["triangles"] = h.triangle_count();
 	d["surface_area"] = h.surface_area();
 	return d;
+}
+
+Dictionary SimWorld::get_body_pressure_patch(int id, double cell) const {
+	ERR_FAIL_INDEX_V(id, world.body_count(), Dictionary());
+	ERR_FAIL_COND_V_MSG(cell <= 0.0, Dictionary(), "cell must be positive.");
+	return WakeWaveSim::from_patch(ph::hull_pressure_patch(world.body(id), cell));
 }
