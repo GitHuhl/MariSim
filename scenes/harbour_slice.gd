@@ -3,8 +3,10 @@ extends Node3D
 ## mooring lines. Drive her yourself, or let the pilot take her out to sea and back to her
 ## berth.
 ##
-## Keys: W/S engine order up/down, A/D helm, Space stop + midships, P pilot on/off,
-##       Q/E orbit the camera, R/F camera distance.
+## Keys: W/S engine order up/down, A/D helm, Space stop + midships, P pilot on/off.
+## Views (ShipCameras): 1 orbit (hold right mouse button to orbit, wheel/R/F distance, Q/E
+## turn), 2 helm (hold right mouse button to look around), 3 on foot (WASD, Shift, Space,
+## mouse; the ship's keys pause while you walk).
 ## Run: godot4 --path . res://scenes/harbour_slice.tscn
 
 const HARBOUR := "res://harbours/demo/harbour.geojson"
@@ -33,10 +35,9 @@ var spray := SprayRenderer.new()
 var props := Node3D.new() # lines and tugs
 var line_mesh := MeshInstance3D.new()
 var tug_nodes := []
+var cams := ShipCameras.new()
 var throttle := 0.0
 var helm := 0.0
-var cam_yaw := 2.4
-var cam_dist := 140.0
 
 func _ready() -> void:
 	main.should_render_imgui = false
@@ -61,6 +62,12 @@ func _ready() -> void:
 		push_error(pack.report())
 		return
 	_spawn_moored()
+	# The ship views drive the camera; the scene's free-fly camera script stays out of it.
+	var cam := get_viewport().get_camera_3d()
+	cam.set_process(false)
+	cam.set_process_input(false)
+	add_child(cams)
+	cams.setup(cam, ship, pack)
 	add_child(ship_waves)
 	if ship_waves_enabled and ship_waves.setup(sim):
 		ship_waves.set_obstacles(harbour.obstacles)
@@ -90,12 +97,15 @@ func _spawn_moored() -> void:
 	add_child(ship)
 
 var _accumulator := 0.0
+## Longest frame (s) the physics catches up on; beyond it the sim runs slower than real time
+## instead of piling up steps (each catch-up frame would be slower still: a death spiral).
+const MAX_FRAME := 0.1
 
 func _process(delta : float) -> void:
 	if ship_id < 0: return
 	# Fixed steps; the pilot gives its orders every step.
 	var dt := sim.get_fixed_dt()
-	_accumulator += delta * time_scale
+	_accumulator += minf(delta, MAX_FRAME) * time_scale
 	while _accumulator >= dt:
 		if autopilot:
 			pilot.update(dt)
@@ -133,17 +143,12 @@ func sync_visuals() -> void:
 		pos.y = 0.0
 		tug_nodes[i].transform = Transform3D(Basis(Vector3.UP, atan2(push_dir.x, push_dir.z) + PI), pos)
 		tug_nodes[i].visible = t.force > 1000.0 or pilot.phase in [HarbourPilot.Phase.LET_GO, HarbourPilot.Phase.BERTH, HarbourPilot.Phase.MAKE_FAST]
-	_camera()
-
-func _camera() -> void:
-	var cam := get_viewport().get_camera_3d()
-	if cam == null: return
-	var t := ship.transform
-	var target := t.origin + Vector3(0, 4, 0)
-	cam.look_at_from_position(target + Vector3(sin(cam_yaw), 0.0, cos(cam_yaw)) * cam_dist + Vector3(0, cam_dist * 0.45, 0), target)
+	cams.update(get_process_delta_time())
 
 func _unhandled_input(event : InputEvent) -> void:
+	if cams.handle_input(event): return
 	if not (event is InputEventKey and event.pressed): return
+	if cams.mode == ShipCameras.Mode.WALK: return # WASD and Space walk
 	match event.keycode:
 		KEY_W: throttle = minf(1.0, throttle + 0.1)
 		KEY_S: throttle = maxf(-1.0, throttle - 0.1)
@@ -153,7 +158,3 @@ func _unhandled_input(event : InputEvent) -> void:
 			throttle = 0.0
 			helm = 0.0
 		KEY_P: autopilot = not autopilot
-		KEY_Q: cam_yaw -= 0.2
-		KEY_E: cam_yaw += 0.2
-		KEY_R: cam_dist = maxf(40.0, cam_dist * 0.85)
-		KEY_F: cam_dist = minf(800.0, cam_dist * 1.15)

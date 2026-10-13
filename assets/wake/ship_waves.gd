@@ -22,7 +22,8 @@ const WATER_MAT := preload('res://assets/water/mat_water.tres')
 @export var step_dt := 1.0 / 60.0 ## s
 @export var water_depth := 200.0 ## m
 @export var ramp_seconds := 3.0 ## sources fade in, so spawning doesn't ring the grid
-@export var max_steps_per_frame := 4 ## beyond this the waves skip ahead instead of catching up
+@export var max_steps_per_frame := 2 ## beyond this the waves skip ahead instead of catching up (each
+## step is ~20 dispatches over the grid: catching up on a slow GPU only makes the next frame slower)
 ## Scales every hull source. The pressure-patch model puts the full draft at the surface, so
 ## short waves are probably on the generous side; tune against footage (docs/PLAN.md).
 @export var amplitude := 1.0

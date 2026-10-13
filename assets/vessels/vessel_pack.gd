@@ -328,6 +328,31 @@ func instantiate_visual() -> Node3D:
 	root.add_child(model)
 	return root
 
+## A viewpoint in the vessel frame (camera looks along its -Z): a `camera_*` node of the model
+## (docs/MODDING.md), e.g. "camera_bridge". Without one, a guess: centreline, 3/4 of the
+## model's height, a quarter length aft (where most bridges are); `found` says which.
+func viewpoint(node_name := "camera_bridge") -> Dictionary:
+	for node in _visual_template.find_children("*", "Node3D", true, false):
+		if String(node.name).to_lower() != node_name: continue
+		var xf := model_to_vessel * _model_transform(node)
+		return { "transform": Transform3D(xf.basis.orthonormalized(), xf.origin), "found": true }
+	var box := _visual_bounds()
+	var eye := Vector3(box.get_center().x, box.position.y + 0.75 * box.size.y, box.get_center().z + 0.25 * box.size.z)
+	return { "transform": Transform3D(Basis.IDENTITY, eye), "found": false }
+
+## Every rendered triangle in the vessel frame (walkable decks, walls): for people on board.
+func visual_triangles() -> PackedVector3Array:
+	var tris := _collect_triangles(false)
+	for i in tris.size(): tris[i] = model_to_vessel * tris[i]
+	return tris
+
+func _visual_bounds() -> AABB:
+	var tris := visual_triangles()
+	if tris.is_empty(): return AABB()
+	var box := AABB(tris[0], Vector3.ZERO)
+	for v in tris: box = box.expand(v)
+	return box
+
 ## Plain-language summary for the checker.
 func report() -> String:
 	var lines : PackedStringArray = []

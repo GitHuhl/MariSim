@@ -38,6 +38,11 @@ func _model(hull : Dictionary, yaw : float, shift : Vector3, with_physics_hull :
 	_add_box(frame, "Deck", Vector3(BEAM * 0.8, 0.2, LENGTH * 0.85), Vector3(0, DEPTH - 0.3, 0), Color(0.25, 0.4, 0.25))
 	_add_box(frame, "BridgeHouse", Vector3(9.0, 6.0, 8.0), Vector3(0, DEPTH + 3.0, 22.0), Color(0.92, 0.92, 0.9))
 	_add_box(frame, "Funnel", Vector3(2.5, 4.0, 2.5), Vector3(0, DEPTH + 8.0, 25.0), Color(0.1, 0.1, 0.12))
+	# Helm viewpoint: inside the wheelhouse, just aft of its front windows, looking at the bow.
+	var eye := Node3D.new()
+	eye.name = "camera_bridge"
+	eye.position = Vector3(0, DEPTH + 4.4, 18.6)
+	frame.add_child(eye)
 	_add_box(frame, "Mast", Vector3(0.4, 12.0, 0.4), Vector3(0, DEPTH + 6.0, -20.0), Color(0.8, 0.8, 0.8))
 	if with_physics_hull:
 		_add(frame, "physics_hull", v, idx, Color(1, 0, 1), Transform3D.IDENTITY)
