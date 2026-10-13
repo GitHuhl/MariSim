@@ -24,6 +24,7 @@ struct ObstacleSample {
 	float depth = 1e4f; // m of water (<= 0: solid)
 	float distance = 1e4f; // m to the shoreline, > 0 in water
 	int material = 0;
+	float cell_depth = 1e4f; // depth of the nearest cell (not interpolated): a solid's top is -cell_depth
 };
 
 class ObstacleField {

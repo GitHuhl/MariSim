@@ -1,0 +1,697 @@
+{
+ "type": "FeatureCollection",
+ "properties": {
+  "name": "MariSim demo harbour (fictional)",
+  "attribution": "Made up for MariSim; not a real place.",
+  "marisim:origin": [
+   -20.0,
+   -30.0
+  ],
+  "marisim:depth": 14.0,
+  "marisim:cell": 2.0
+ },
+ "features": [
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -20.00934601,
+       -29.99415442
+      ],
+      [
+       -19.99065399,
+       -29.99415442
+      ],
+      [
+       -19.99065399,
+       -29.99640272
+      ],
+      [
+       -20.00934601,
+       -29.99640272
+      ],
+      [
+       -20.00934601,
+       -29.99415442
+      ]
+     ]
+    ]
+   },
+   "properties": {
+    "natural": "coastline",
+    "height": 4.0,
+    "name": "mainland"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -20.00311534,
+       -29.99640272
+      ],
+      [
+       -19.99688466,
+       -29.99640272
+      ],
+      [
+       -19.99688466,
+       -29.99910068
+      ],
+      [
+       -20.00311534,
+       -29.99910068
+      ],
+      [
+       -20.00311534,
+       -29.99640272
+      ]
+     ]
+    ]
+   },
+   "properties": {
+    "marisim:kind": "basin",
+    "depth": 9.0,
+    "name": "inner basin"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -20.00259611,
+       -29.99640272
+      ],
+      [
+       -19.99740389,
+       -29.99640272
+      ],
+      [
+       -19.99740389,
+       -29.99658258
+      ],
+      [
+       -20.00259611,
+       -29.99658258
+      ],
+      [
+       -20.00259611,
+       -29.99640272
+      ]
+     ]
+    ]
+   },
+   "properties": {
+    "man_made": "quay",
+    "height": 2.5,
+    "name": "main quay"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -20.00311534,
+      -29.99640272
+     ],
+     [
+      -20.00311534,
+      -29.99910068
+     ],
+     [
+      -20.00062307,
+      -29.99910068
+     ]
+    ]
+   },
+   "properties": {
+    "man_made": "breakwater",
+    "width": 14.0,
+    "height": 3.0,
+    "name": "west breakwater"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -19.99688466,
+      -29.99640272
+     ],
+     [
+      -19.99688466,
+      -29.99910068
+     ],
+     [
+      -19.99937693,
+      -29.99910068
+     ]
+    ]
+   },
+   "properties": {
+    "man_made": "breakwater",
+    "width": 14.0,
+    "height": 3.0,
+    "name": "east breakwater"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -20.00934601,
+       -29.99640272
+      ],
+      [
+       -20.00319841,
+       -29.99640272
+      ],
+      [
+       -20.00319841,
+       -29.99689734
+      ],
+      [
+       -20.00934601,
+       -29.99689734
+      ],
+      [
+       -20.00934601,
+       -29.99640272
+      ]
+     ]
+    ]
+   },
+   "properties": {
+    "natural": "beach",
+    "height": 1.0,
+    "slope_run": 60.0,
+    "slope_depth": 6.0,
+    "name": "west beach"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -19.99376933,
+       -29.99613292
+      ],
+      [
+       -19.99273088,
+       -29.99613292
+      ],
+      [
+       -19.99283472,
+       -29.99667251
+      ],
+      [
+       -19.99366548,
+       -29.99658258
+      ],
+      [
+       -19.99376933,
+       -29.99613292
+      ]
+     ]
+    ]
+   },
+   "properties": {
+    "natural": "bare_rock",
+    "height": 2.0,
+    "name": "east rocks"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -20.00249227,
+     -29.9965646
+    ]
+   },
+   "properties": {
+    "marisim:kind": "bollard",
+    "name": "b1",
+    "height": 2.5
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -20.00228458,
+     -29.9965646
+    ]
+   },
+   "properties": {
+    "marisim:kind": "bollard",
+    "name": "b2",
+    "height": 2.5
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -20.00207689,
+     -29.9965646
+    ]
+   },
+   "properties": {
+    "marisim:kind": "bollard",
+    "name": "b3",
+    "height": 2.5
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -20.0018692,
+     -29.9965646
+    ]
+   },
+   "properties": {
+    "marisim:kind": "bollard",
+    "name": "b4",
+    "height": 2.5
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -20.00166151,
+     -29.9965646
+    ]
+   },
+   "properties": {
+    "marisim:kind": "bollard",
+    "name": "b5",
+    "height": 2.5
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -20.00145382,
+     -29.9965646
+    ]
+   },
+   "properties": {
+    "marisim:kind": "bollard",
+    "name": "b6",
+    "height": 2.5
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -20.00124613,
+     -29.9965646
+    ]
+   },
+   "properties": {
+    "marisim:kind": "bollard",
+    "name": "b7",
+    "height": 2.5
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -20.00103845,
+     -29.9965646
+    ]
+   },
+   "properties": {
+    "marisim:kind": "bollard",
+    "name": "b8",
+    "height": 2.5
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -20.00083076,
+     -29.9965646
+    ]
+   },
+   "properties": {
+    "marisim:kind": "bollard",
+    "name": "b9",
+    "height": 2.5
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -20.00062307,
+     -29.9965646
+    ]
+   },
+   "properties": {
+    "marisim:kind": "bollard",
+    "name": "b10",
+    "height": 2.5
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -20.00041538,
+     -29.9965646
+    ]
+   },
+   "properties": {
+    "marisim:kind": "bollard",
+    "name": "b11",
+    "height": 2.5
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -20.00020769,
+     -29.9965646
+    ]
+   },
+   "properties": {
+    "marisim:kind": "bollard",
+    "name": "b12",
+    "height": 2.5
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -20.0,
+     -29.9965646
+    ]
+   },
+   "properties": {
+    "marisim:kind": "bollard",
+    "name": "b13",
+    "height": 2.5
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -19.99979231,
+     -29.9965646
+    ]
+   },
+   "properties": {
+    "marisim:kind": "bollard",
+    "name": "b14",
+    "height": 2.5
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -19.99958462,
+     -29.9965646
+    ]
+   },
+   "properties": {
+    "marisim:kind": "bollard",
+    "name": "b15",
+    "height": 2.5
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -19.99937693,
+     -29.9965646
+    ]
+   },
+   "properties": {
+    "marisim:kind": "bollard",
+    "name": "b16",
+    "height": 2.5
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -19.99916924,
+     -29.9965646
+    ]
+   },
+   "properties": {
+    "marisim:kind": "bollard",
+    "name": "b17",
+    "height": 2.5
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -19.99896155,
+     -29.9965646
+    ]
+   },
+   "properties": {
+    "marisim:kind": "bollard",
+    "name": "b18",
+    "height": 2.5
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -19.99875387,
+     -29.9965646
+    ]
+   },
+   "properties": {
+    "marisim:kind": "bollard",
+    "name": "b19",
+    "height": 2.5
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -19.99854618,
+     -29.9965646
+    ]
+   },
+   "properties": {
+    "marisim:kind": "bollard",
+    "name": "b20",
+    "height": 2.5
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -19.99833849,
+     -29.9965646
+    ]
+   },
+   "properties": {
+    "marisim:kind": "bollard",
+    "name": "b21",
+    "height": 2.5
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -19.9981308,
+     -29.9965646
+    ]
+   },
+   "properties": {
+    "marisim:kind": "bollard",
+    "name": "b22",
+    "height": 2.5
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -19.99792311,
+     -29.9965646
+    ]
+   },
+   "properties": {
+    "marisim:kind": "bollard",
+    "name": "b23",
+    "height": 2.5
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -19.99771542,
+     -29.9965646
+    ]
+   },
+   "properties": {
+    "marisim:kind": "bollard",
+    "name": "b24",
+    "height": 2.5
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -19.99750773,
+     -29.9965646
+    ]
+   },
+   "properties": {
+    "marisim:kind": "bollard",
+    "name": "b25",
+    "height": 2.5
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -20.00218074,
+      -29.99658258
+     ],
+     [
+      -20.00134998,
+      -29.99658258
+     ]
+    ]
+   },
+   "properties": {
+    "marisim:kind": "berth",
+    "name": "berth 1",
+    "side": "port"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -20.0009346,
+      -29.9977517
+     ],
+     [
+      -20.0,
+      -29.99892082
+     ],
+     [
+      -20.0,
+      -30.00314762
+     ],
+     [
+      -19.99844233,
+      -30.00467647
+     ],
+     [
+      -19.99657313,
+      -30.00386708
+     ],
+     [
+      -19.99688466,
+      -30.0022483
+     ],
+     [
+      -19.99896155,
+      -30.00134898
+     ],
+     [
+      -20.0,
+      -29.99865102
+     ],
+     [
+      -19.99844233,
+      -29.99820136
+     ],
+     [
+      -19.99761157,
+      -29.9974819
+     ],
+     [
+      -19.99844233,
+      -29.9969513
+     ]
+    ]
+   },
+   "properties": {
+    "marisim:kind": "route",
+    "name": "sea trial",
+    "berth": "berth 1"
+   }
+  }
+ ]
+}

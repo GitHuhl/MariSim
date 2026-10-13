@@ -66,7 +66,8 @@ let
   # (which checks the wake mask against the ribbon model), runs the vessel-pack
   # checker, the vessel-pack scene, the GPU ship-wave test and the ship-wave scene
   # (which checks a real ship's Kelvin and turbulent wake), the obstacle GPU test and
-  # the harbour scene (quay reflects, beach absorbs), writing frames to
+  # the harbour scene (quay reflects, beach absorbs), the vertical slice (physics only, then
+  # rendered), writing frames to
   # $MARISIM_SMOKE_OUT (default ./smoke-out). Fails on any
   # script/shader/engine error. If native/bin has no library yet, the
   # Nix-built one is installed there (a local scons build is never replaced).
@@ -81,6 +82,8 @@ let
       out="''${MARISIM_SMOKE_OUT:-$PWD/smoke-out}"
       log="$(mktemp)"
       mkdir -p "$out"
+      # Frames and the movie's audio track land here; keep Godot from importing them.
+      touch "$out/.gdignore"
       export VK_DRIVER_FILES=${lavapipeIcd}
       export VK_ICD_FILENAMES=${lavapipeIcd}
       gd() {
@@ -151,6 +154,14 @@ let
       mkdir -p "$out/far_waves"
       gd --resolution 1280x720 --fixed-fps 30 --quit-after 1000 \
         --write-movie "$out/far_waves/frame.png" res://tests/far_waves.tscn 2>&1 | tee -a "$log"
+
+      echo ">> vertical slice, physics only: the pilot takes the demo ship to sea and back alongside"
+      godot4 --headless --path "$project" -s res://tests/slice_headless.gd 2>&1 | grep -v "^  t " | tee -a "$log"
+
+      echo ">> vertical slice rendered: tugs, lines, harbour, wakes at 300x -> $out/slice"
+      mkdir -p "$out/slice"
+      gd --resolution 1280x720 --fixed-fps 30 --quit-after 1000 \
+        --write-movie "$out/slice/frame.png" res://tests/slice.tscn 2>&1 | tee -a "$log"
 
       echo ">> harbour scene: ship waves, surf and wake between a quay and a beach -> $out/harbour"
       mkdir -p "$out/harbour"

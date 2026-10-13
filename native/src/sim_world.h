@@ -123,6 +123,9 @@ public:
 	godot::Array get_tugs() const; // per tug: body, point (render), force, direction
 	// Contact (quays, fenders, seabed) with the obstacles; deepest penetration of the last step.
 	double get_contact_depth() const;
+	// Clearance of body `id` from solids (quays, rocks): the smallest signed distance from its
+	// hull vertices below a solid's top to the shoreline, m (negative: pressing into fenders).
+	double get_body_clearance(int id) const;
 	// Coastline/structures for far-field wave reflections (null: open sea).
 	void set_obstacles(const godot::Ref<WakeObstacles> &obstacles);
 	// Far-field Kelvin wave particles (step 8) as MultiMesh data (Transform3D + custom data,

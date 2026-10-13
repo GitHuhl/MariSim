@@ -38,6 +38,13 @@ struct MmgCoefficients {
 	double rudder_area = 1.0 / 46.8; // A_R / (L d)
 	double prop_diameter = 0.0308; // D_P / L
 	double hub_ratio = 0.626; // eta = D_P / rudder span
+	// Large drift (tug work, berthing, a ship pushed sideways): the hull polynomials hold for
+	// drift angles up to ~30 deg; beyond, the hull forces blend (over 20..40 deg) into strip-
+	// theory crossflow drag: Y, N = -1/2 rho d Cd integral (v + x r)|v + x r| (1, x) dx.
+	double crossflow_cd = 0.9;
+	// Linear floor of the crossflow drag, v (|v| + v0): radiation and viscous damping that make a
+	// barely-moving hull's sway and yaw creep die out.
+	double crossflow_v0 = 0.1; // m/s
 };
 
 struct MmgInput {

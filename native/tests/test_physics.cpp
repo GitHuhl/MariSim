@@ -979,18 +979,23 @@ void test_harbour() {
 		check(w.body(0).state.velocity.x > 0.1, "tug: pushes the ship sideways (m/s)", w.body(0).state.velocity.x, 0.1);
 		delete w.obstacles;
 	}
-	// The tug pins the ship against a fendered quay 20 m to starboard: it stops there.
+	// Two tugs (fore and aft, as in berthing) pin the ship against a fendered quay 20 m to
+	// starboard: she stops there.
 	{
 		World w = ship(30.0);
 		auto *f = const_cast<marisim::ocean::ObstacleField *>(w.obstacles);
 		f->add_polygon({ 20, -150, 150, -150, 150, 150, 20, 150 }, 1, 2.0);
 		f->finalize();
-		Tug t;
-		t.body = 0;
-		t.point_hull = { -6.0, 3.0, 0.0 };
-		t.command = 1.0;
-		t.command_direction = 0.0;
-		w.tugs.push_back(t);
+		for (double z : { -20.0, 20.0 }) {
+			Tug t;
+			t.body = 0;
+			t.point_hull = { -6.0, 3.0, z };
+			t.max_force = 1.5e5;
+			t.force_rate = 2.5e4;
+			t.command = 1.0;
+			t.command_direction = 0.0;
+			w.tugs.push_back(t);
+		}
 		double deepest = 0.0;
 		for (int i = 0; i < 120 * 120; ++i) {
 			w.step();

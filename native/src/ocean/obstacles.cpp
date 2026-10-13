@@ -215,6 +215,7 @@ void ObstacleField::slope_shore(int material, double run, double depth_at_run) {
 ObstacleSample ObstacleField::sample(double x, double z) const {
 	ObstacleSample s;
 	s.depth = float(open_depth);
+	s.cell_depth = float(open_depth);
 	const double fx = (x - ox) / c - 0.5, fz = (z - oz) / c - 0.5;
 	if (fx < -0.5 || fz < -0.5 || fx > w - 0.5 || fz > h - 0.5) {
 		return s;
@@ -231,6 +232,7 @@ ObstacleSample ObstacleField::sample(double x, double z) const {
 	s.distance = bil(dist);
 	const int ni = std::clamp(int(std::floor(fx + 0.5)), 0, w - 1), nj = std::clamp(int(std::floor(fz + 0.5)), 0, h - 1);
 	s.material = mat[size_t(nj) * w + ni];
+	s.cell_depth = depth[size_t(nj) * w + ni];
 	return s;
 }
 

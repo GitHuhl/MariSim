@@ -142,6 +142,10 @@ void World::harbour_forces(int index, const BodyKinematics &k, Vec3 &force, Vec3
 			continue;
 		}
 		const double target = std::clamp(t.command, 0.0, 1.0) * t.max_force;
+		if (t.force < 0.02 * t.max_force) {
+			// Not pushing yet: the tug takes up position for the ordered direction first.
+			t.direction = t.command_direction;
+		}
 		t.force += std::clamp(target - t.force, -t.force_rate * dt, t.force_rate * dt);
 		const double turn = std::remainder(t.command_direction - t.direction, 2.0 * M_PI);
 		t.direction += std::clamp(turn, -t.turn_rate * dt, t.turn_rate * dt);
@@ -157,7 +161,7 @@ void World::harbour_forces(int index, const BodyKinematics &k, Vec3 &force, Vec3
 			vel[i] = point_velocity(verts[i]);
 		}
 		last_penetration = std::max(last_penetration,
-				contact_forces(*obstacles, contact, verts, vel, k.centre_of_mass, b.mass / std::max<size_t>(1, verts.size()), force, torque));
+				contact_forces(*obstacles, contact, verts, vel, k.centre_of_mass, b.mass, force, torque));
 	}
 }
 

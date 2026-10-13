@@ -25,9 +25,32 @@ MmgOutput mmg_forces(const MmgCoefficients &c, const MmgInput &in) {
 
 	// Hull, in dimensional form (U^2 v'^a r'^b = v^a (rL)^b U^(2-a-b)).
 	const double qf = 0.5 * rho * L * d, qm = qf * L;
-	out.X = qf * (-c.R0 * u * std::abs(u) + c.Xvv * v * v + c.Xvr * v * rl + c.Xrr * rl * rl + c.Xvvvv * v * v * v * v / (U * U));
-	out.Y = qf * (c.Yv * v * U + c.Yr * rl * U + (c.Yvvv * v * v * v + c.Yvvr * v * v * rl + c.Yvrr * v * rl * rl + c.Yrrr * rl * rl * rl) / U);
-	out.N = qm * (c.Nv * v * U + c.Nr * rl * U + (c.Nvvv * v * v * v + c.Nvvr * v * v * rl + c.Nvrr * v * rl * rl + c.Nrrr * rl * rl * rl) / U);
+	double X = qf * (-c.R0 * u * std::abs(u) + c.Xvv * v * v + c.Xvr * v * rl + c.Xrr * rl * rl + c.Xvvvv * v * v * v * v / (U * U));
+	double Y = qf * (c.Yv * v * U + c.Yr * rl * U + (c.Yvvv * v * v * v + c.Yvvr * v * v * rl + c.Yvrr * v * rl * rl + c.Yrrr * rl * rl * rl) / U);
+	double N = qm * (c.Nv * v * U + c.Nr * rl * U + (c.Nvvv * v * v * v + c.Nvvr * v * v * rl + c.Nvrr * v * rl * rl + c.Nrrr * rl * rl * rl) / U);
+	// Large drift or yaw-dominated motion: crossflow drag (16 strips, midship x in [-L/2, L/2],
+	// + forward).
+	const double drift = std::atan2(std::max(std::abs(v), 0.5 * std::abs(rl)), std::abs(u));
+	const double t = std::clamp((drift - 0.35) / 0.35, 0.0, 1.0);
+	const double blend = t * t * (3.0 - 2.0 * t);
+	if (blend > 0.0) {
+		double yc = 0.0, nc = 0.0;
+		constexpr int STRIPS = 16;
+		const double dx = L / STRIPS;
+		for (int k = 0; k < STRIPS; ++k) {
+			const double x = -0.5 * L + (k + 0.5) * dx;
+			const double vl = v + x * r;
+			yc += vl * (std::abs(vl) + c.crossflow_v0) * dx;
+			nc += vl * (std::abs(vl) + c.crossflow_v0) * x * dx;
+		}
+		const double q = 0.5 * rho * d * c.crossflow_cd;
+		X = (1.0 - blend) * X + blend * (-qf * c.R0 * u * std::abs(u));
+		Y = (1.0 - blend) * Y + blend * (-q * yc);
+		N = (1.0 - blend) * N + blend * (-q * nc);
+	}
+	out.X = X;
+	out.Y = Y;
+	out.N = N;
 
 	// Propeller.
 	const double D = c.prop_diameter * L;

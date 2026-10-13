@@ -115,6 +115,7 @@ void SimWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_tug", "tug", "command", "direction"), &SimWorld::set_tug);
 	ClassDB::bind_method(D_METHOD("get_tugs"), &SimWorld::get_tugs);
 	ClassDB::bind_method(D_METHOD("get_contact_depth"), &SimWorld::get_contact_depth);
+	ClassDB::bind_method(D_METHOD("get_body_clearance", "id"), &SimWorld::get_body_clearance);
 	ClassDB::bind_method(D_METHOD("enable_body_propulsion", "id", "settings"), &SimWorld::enable_body_propulsion, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("set_body_controls", "id", "throttle", "helm"), &SimWorld::set_body_controls);
 	ClassDB::bind_method(D_METHOD("get_far_wave_buffer", "capacity"), &SimWorld::get_far_wave_buffer);
@@ -729,4 +730,21 @@ Array SimWorld::get_tugs() const {
 
 double SimWorld::get_contact_depth() const {
 	return world.last_penetration;
+}
+
+double SimWorld::get_body_clearance(int id) const {
+	ERR_FAIL_INDEX_V(id, world.body_count(), 0.0);
+	if (world.obstacles == nullptr) {
+		return 1e4;
+	}
+	double best = 1e4;
+	for (const ph::Vec3 &v : world.body(id).workspace.world_vertices) {
+		const marisim::ocean::ObstacleSample o = world.obstacles->sample(v.x, v.z);
+		// Hull below the top of the solid it's next to (a flared bow or deck edge overhangs).
+		const double top = o.cell_depth <= 0.0f ? -double(o.cell_depth) : 2.0;
+		if (v.y < top) {
+			best = std::min(best, double(o.distance));
+		}
+	}
+	return best;
 }

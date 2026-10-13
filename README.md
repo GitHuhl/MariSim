@@ -14,6 +14,7 @@ nix-shell                        # Godot 4.6.x, scons, godot-cpp, clangd, gdb, V
 godot4 -e                        # open the editor (or `godot4` to run)
 marisim-smoke                    # GPU-free smoke test (see below)
 marisim-vessel init ship.glb     # turn a ship model into a vessel pack (docs/MODDING.md)
+godot4 --path . res://scenes/harbour_slice.tscn   # the vertical slice: harbour, tugs, lines
 ```
 
 Other entry points:
@@ -22,7 +23,7 @@ Other entry points:
 | --- | --- |
 | `nix-build -A native` | Pure, sandboxed build of the GDExtension |
 | `nix-build -A nativeTests` | C++ unit tests (`native/tests/`); the build fails if a test fails |
-| `marisim-smoke` (in `nix-shell`) | On software Vulkan (lavapipe) under Xvfb, no GPU needed: imports the project, checks the GDExtension loads, compares the CPU ocean with the GPU render texel by texel, renders the main scene, the buoy scene (`tests/ocean_buoys.tscn`) and a ship floating 7700 km from the origin (`tests/hull_float.tscn`, asserts it floats and throws spray) its wake (`tests/wake.tscn`, checks the wake mask against the model) vessel packs (`tests/vessels.tscn`: demo pack, bare glb, hidden collision hull, cfg round trip) a ship's Kelvin and turbulent wake (`tests/ship_waves.tscn`, checked against theory), far-field wave particles reflecting off a quay (`tests/far_waves.tscn`, GPU map vs CPU) and a harbour channel (`tests/harbour.tscn`: quay reflects, beach absorbs) to `smoke-out/`; also runs the vessel checker and the GPU-vs-CPU ship-wave tests (open water and with obstacles), and fails on any script/shader/engine error. |
+| `marisim-smoke` (in `nix-shell`) | On software Vulkan (lavapipe) under Xvfb, no GPU needed: imports the project, checks the GDExtension loads, compares the CPU ocean with the GPU render texel by texel, renders the main scene, the buoy scene (`tests/ocean_buoys.tscn`) and a ship floating 7700 km from the origin (`tests/hull_float.tscn`, asserts it floats and throws spray) its wake (`tests/wake.tscn`, checks the wake mask against the model) vessel packs (`tests/vessels.tscn`: demo pack, bare glb, hidden collision hull, cfg round trip) a ship's Kelvin and turbulent wake (`tests/ship_waves.tscn`, checked against theory), far-field wave particles reflecting off a quay (`tests/far_waves.tscn`, GPU map vs CPU) a harbour channel (`tests/harbour.tscn`: quay reflects, beach absorbs) and the vertical slice (`tests/slice_headless.gd` physics only, then `tests/slice.tscn` rendered: a ship taken to sea and back alongside by the pilot) to `smoke-out/`; also runs the vessel checker and the GPU-vs-CPU ship-wave tests (open water and with obstacles), and fails on any script/shader/engine error. |
 
 The same targets exist as a flake for those who use flakes (`nix develop`, `nix flake check`,
 `nix run .#smoke`); `flake.nix`, `shell.nix` and `default.nix` all build from `nix/project.nix`.
@@ -39,9 +40,11 @@ Pinned versions live in `flake.lock` (read by `nix/pins.nix` for plain Nix too):
 | `tests/` | Godot test scripts and scenes used by the smoke test |
 | `assets/wake/`, `assets/sim/`, `assets/vessels/` | Wake mask (ribbon, slick) and ship waves (GPU eWave solver, `ShipWaves`); simulation helpers; vessel pack loader |
 | `vessels/` | Built-in vessel packs (same format as user packs) |
+| `harbours/`, `assets/harbour/` | Harbours as GeoJSON (`docs/HARBOURS.md`; the demo is fictional) and their loader |
+| `scenes/` | Playable scenes: `harbour_slice.tscn` (the vertical slice) |
 | `tools/` | `vessel_tool.gd` (behind `marisim-vessel`), `make_test_models.gd` (regenerates the test/demo glTF models) |
 | `nix/` | Build definitions (`project.nix`) and the pinned sources for plain Nix (`pins.nix`) |
-| `docs/` | Design plan, vessel modding design (`MODDING.md`); upstream README kept for reference |
+| `docs/` | Design plan, vessel modding design (`MODDING.md`), harbour format (`HARBOURS.md`); upstream README kept for reference |
 
 ## Attribution
 
