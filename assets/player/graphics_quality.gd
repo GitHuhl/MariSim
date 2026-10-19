@@ -1,0 +1,87 @@
+class_name GraphicsQuality extends RefCounted
+## Lighting presets for the scene's Environment and viewport (render-side only).
+##   LOW     no screen-space or global illumination, 2x MSAA (integrated GPUs, software rendering)
+##   MEDIUM  SSAO + SSIL: contact shadows and screen-space bounce light, ~1-2 ms on a mid GPU;
+##           SMAA instead of MSAA (in Godot 4.6 Forward+ the screen-space effects and SDFGI
+##           don't show at all with MSAA on: measured, zero pixel difference)
+##   HIGH    MEDIUM + SDFGI: real-time global illumination from the static scene (harbour,
+##           quays) with sky light, at half resolution (project.godot); a few ms more on an
+##           RTX 3060-class GPU at 1440p
+## Godot 4.6 has no hardware ray-traced lighting; SDFGI is its real-time GI for large,
+## open scenes. Moving things (ships, tugs) receive GI but don't bounce it; the water mesh
+## follows the camera, so it's kept out of the GI scene.
+##
+##   GraphicsQuality.apply(env, get_viewport(), GraphicsQuality.auto_level())
+##   GraphicsQuality.exclude_from_gi(water_node)   # moving/camera-following geometry
+##   GraphicsQuality.dynamic_gi(ship_node)         # moving, receives GI
+
+enum Level { LOW, MEDIUM, HIGH }
+
+const WATER_MAT := preload('res://assets/water/mat_water.tres')
+const WATER_RENDER_MODE := "render_mode world_vertex_coords, shadows_disabled;"
+
+static var _water_shader : Shader # as shipped (engine ambient: LOW)
+static var _water_own_sky : Shader # OWN_SKY_REFLECTION variant (MEDIUM, HIGH)
+
+## Discrete GPU: HIGH. Integrated or software (lavapipe): LOW.
+static func auto_level() -> Level:
+	return Level.HIGH if RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_DISCRETE_GPU else Level.LOW
+
+static func apply(env : Environment, viewport : Viewport, level : Level) -> void:
+	viewport.msaa_3d = Viewport.MSAA_2X if level == Level.LOW else Viewport.MSAA_DISABLED
+	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if level == Level.LOW else Viewport.SCREEN_SPACE_AA_SMAA
+	env.ssao_enabled = level >= Level.MEDIUM
+	env.ssao_radius = 1.5
+	env.ssao_intensity = 1.5
+	env.ssil_enabled = level >= Level.MEDIUM
+	env.ssil_radius = 6.0
+	env.ssil_intensity = 0.8
+	env.sdfgi_enabled = level >= Level.HIGH
+	env.sdfgi_use_occlusion = true # fewer light leaks through the hull and quays
+	env.sdfgi_read_sky_light = true
+	env.sdfgi_cascades = 5
+	env.sdfgi_min_cell_size = 0.5 # m: finest cascade 32 m around the camera, GI out to ~1 km
+	env.sdfgi_y_scale = Environment.SDFGI_Y_SCALE_50_PERCENT # flat world: spend cells horizontally
+	env.sdfgi_bounce_feedback = 0.5
+	env.sdfgi_energy = 1.0
+	_water_sky(env, level >= Level.MEDIUM)
+
+# The water lights itself from the sky panorama under the GI presets (see water.gdshader,
+# OWN_SKY_REFLECTION): SSAO/SSIL and SDFGI would otherwise grey it out.
+static func _water_sky(env : Environment, own : bool) -> void:
+	var mat : ShaderMaterial = WATER_MAT
+	if _water_shader == null: _water_shader = mat.shader
+	var panorama : Texture2D = null
+	if env.sky != null and env.sky.sky_material is PanoramaSkyMaterial:
+		panorama = (env.sky.sky_material as PanoramaSkyMaterial).panorama
+	if not own or panorama == null:
+		mat.shader = _water_shader
+		return
+	if _water_own_sky == null:
+		var code := _water_shader.code
+		if not code.contains(WATER_RENDER_MODE):
+			push_error("GraphicsQuality: water.gdshader's render_mode changed; update WATER_RENDER_MODE")
+			return
+		_water_own_sky = Shader.new()
+		_water_own_sky.code = code.replace(WATER_RENDER_MODE,
+				WATER_RENDER_MODE.trim_suffix(";") + ", ambient_light_disabled;\n#define OWN_SKY_REFLECTION")
+	mat.shader = _water_own_sky
+	mat.set_shader_parameter(&'sky_panorama', panorama)
+	mat.set_shader_parameter(&'sky_mip_count', floorf(log(float(panorama.get_width())) / log(2.0)) + 1.0)
+	mat.set_shader_parameter(&'sky_energy', env.background_energy_multiplier)
+
+static func name_of(level : Level) -> String:
+	return Level.keys()[level]
+
+## Camera-following or shader-displaced geometry (the water): not voxelized into SDFGI.
+static func exclude_from_gi(root : Node) -> void:
+	_set_gi_mode(root, GeometryInstance3D.GI_MODE_DISABLED)
+
+## Moving geometry: receives GI, doesn't bake into the static SDF.
+static func dynamic_gi(root : Node) -> void:
+	_set_gi_mode(root, GeometryInstance3D.GI_MODE_DYNAMIC)
+
+static func _set_gi_mode(root : Node, mode : GeometryInstance3D.GIMode) -> void:
+	if root is GeometryInstance3D: (root as GeometryInstance3D).gi_mode = mode
+	for g in root.find_children("*", "GeometryInstance3D", true, false):
+		(g as GeometryInstance3D).gi_mode = mode

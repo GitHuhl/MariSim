@@ -21,6 +21,11 @@ func _ready() -> void:
 
 func _process(_delta : float) -> void:
 	frame += 1
+	# Cycle the lighting presets once (MEDIUM/HIGH compile the water's own-sky variant and run
+	# SSAO/SSIL/SDFGI), then back to LOW for the rest of the run.
+	if frame in [3, 6, 9]:
+		slice.graphics = {3: GraphicsQuality.Level.MEDIUM, 6: GraphicsQuality.Level.HIGH, 9: GraphicsQuality.Level.LOW}[frame]
+		GraphicsQuality.apply(slice._environment(), slice.get_viewport(), slice.graphics)
 	var pilot : HarbourPilot = slice.pilot
 	if pilot == null: return
 	if pilot.phase == HarbourPilot.Phase.DONE and done_at < 0:

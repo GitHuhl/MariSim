@@ -12,6 +12,24 @@ global uniform vec4 water_color : source_color;
 global uniform vec4 foam_color : source_color;
 
 uniform float roughness : hint_range(0.0, 1.0) = 0.4;
+
+// OWN_SKY_REFLECTION: defined by a runtime variant of this shader (GraphicsQuality, MEDIUM/HIGH
+// presets), which also adds render_mode ambient_light_disabled. The water then takes its sky
+// reflection and ambient from the sky panorama itself, the way the engine does without GI, so
+// screen-space AO/indirect light and SDFGI (which can't represent a camera-following, shader-
+// displaced sea) don't grey it out.
+#ifdef OWN_SKY_REFLECTION
+uniform sampler2D sky_panorama : source_color, filter_linear_mipmap, repeat_enable;
+uniform float sky_energy = 1.0;
+uniform float sky_mip_count = 12.0; // log2(width) + 1 of sky_panorama
+
+// Equirectangular lookup, as Godot's panorama sky.
+vec2 sky_uv(vec3 dir) {
+	vec2 st = vec2(atan(dir.x, dir.z), acos(clamp(dir.y, -1.0, 1.0)));
+	if (st.x < 0.0) st.x += 2.0 * PI;
+	return st / vec2(2.0 * PI, PI);
+}
+#endif
 uniform float normal_strength : hint_range(0.0, 1.0) = 1.0; // Global normal strength
 
 group_uniforms cascade_data;
@@ -193,7 +211,26 @@ void fragment() {
 	surface_roughness = mix(roughness, wake_slick_roughness, slick * (1.0 - foam_factor)); // Glassy slick.
 	fresnel = mix(pow(1.0 - dot(VIEW, NORMAL), 5.0*exp(-2.69*surface_roughness)) / (1.0 + 22.7*pow(surface_roughness, 1.5)), 1.0, REFLECTANCE);
 	ROUGHNESS = (1.0 - fresnel) * foam_factor + surface_roughness; // Roughness is proportional to foam/fog amount and fresnel.
+#ifdef OWN_SKY_REFLECTION
+	// Engine-equivalent ambient: specular = radiance(reflection, roughness) x environment BRDF
+	// (F0 0.04, Godot's analytic approximation), diffuse = irradiance(normal) x albedo.
+	vec3 n_world = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	vec3 v_world = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
+	vec3 r_world = reflect(-v_world, n_world);
+	r_world.y = abs(r_world.y); // the sea doesn't reflect the sky below the horizon
+	float rough = clamp(ROUGHNESS, 0.0, 1.0);
+	vec3 radiance = textureLod(sky_panorama, sky_uv(r_world), rough * (sky_mip_count - 4.0)).rgb;
+	vec3 irradiance = textureLod(sky_panorama, sky_uv(n_world), sky_mip_count - 3.0).rgb;
+	float ndotv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
+	const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
+	vec4 rr = rough * c0 + c1;
+	float a004 = min(rr.x * rr.x, exp2(-9.28 * ndotv)) * rr.x + rr.y;
+	vec2 env = vec2(-1.04, 1.04) * a004 + rr.zw;
+	EMISSION = sky_energy * (radiance * (0.04 * env.x + env.y) + irradiance * ALBEDO);
+#endif
 }
+
 
 float smith_masking_shadowing(in float cos_theta, in float alpha) {
 	float a = cos_theta / (alpha * sqrt(1.0 - cos_theta*cos_theta)); // Approximate: 1.0 / (alpha * tan(acos(cos_theta)))

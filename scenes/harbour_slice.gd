@@ -6,7 +6,8 @@ extends Node3D
 ## Keys: W/S engine order up/down, A/D helm, Space stop + midships, P pilot on/off.
 ## Views (ShipCameras): 1 orbit (hold right mouse button to orbit, wheel/R/F distance, Q/E
 ## turn), 2 helm (hold right mouse button to look around), 3 on foot (WASD, Shift, Space,
-## mouse; the ship's keys pause while you walk).
+## mouse; the ship's keys pause while you walk). Tab hides the HUD bar, G cycles the lighting
+## preset (GraphicsQuality: LOW / MEDIUM / HIGH with SDFGI; starts HIGH on a discrete GPU).
 ## Run: godot4 --path . res://scenes/harbour_slice.tscn
 
 const HARBOUR := "res://harbours/demo/harbour.geojson"
@@ -36,6 +37,9 @@ var props := Node3D.new() # lines and tugs
 var line_mesh := MeshInstance3D.new()
 var tug_nodes := []
 var cams := ShipCameras.new()
+var hud := ShipHud.new()
+var graphics := GraphicsQuality.Level.LOW
+var max_rudder_deg := 35.0
 var throttle := 0.0
 var helm := 0.0
 
@@ -62,6 +66,12 @@ func _ready() -> void:
 		push_error(pack.report())
 		return
 	_spawn_moored()
+	max_rudder_deg = pack.propulsion_settings().get("max_rudder_deg", 35.0)
+	add_child(hud)
+	graphics = GraphicsQuality.auto_level()
+	GraphicsQuality.apply(_environment(), get_viewport(), graphics)
+	GraphicsQuality.exclude_from_gi(water) # follows the camera, displaced in the shader
+	GraphicsQuality.dynamic_gi(ship)
 	# The ship views drive the camera; the scene's free-fly camera script stays out of it.
 	var cam := get_viewport().get_camera_3d()
 	cam.set_process(false)
@@ -89,6 +99,11 @@ func _ready() -> void:
 		tug.mesh = HullVisual.build(hull.vertices, hull.indices, Color(0.85, 0.3, 0.1))
 		props.add_child(tug)
 		tug_nodes.append(tug)
+	GraphicsQuality.dynamic_gi(props)
+	for n in [wake, far, spray]: GraphicsQuality.exclude_from_gi(n)
+
+func _environment() -> Environment:
+	return main.get_node("Environment").environment
 
 func _spawn_moored() -> void:
 	pilot = HarbourPilot.moor(sim, pack, harbour, "berth 1", "sea trial")
@@ -144,9 +159,31 @@ func sync_visuals() -> void:
 		tug_nodes[i].transform = Transform3D(Basis(Vector3.UP, atan2(push_dir.x, push_dir.z) + PI), pos)
 		tug_nodes[i].visible = t.force > 1000.0 or pilot.phase in [HarbourPilot.Phase.LET_GO, HarbourPilot.Phase.BERTH, HarbourPilot.Phase.MAKE_FAST]
 	cams.update(get_process_delta_time())
+	_hud()
+
+func _hud() -> void:
+	var st := sim.get_body_state(ship_id)
+	var fwd := -ship.transform.basis.z # x east, -z north
+	var phase : String = HarbourPilot.Phase.keys()[pilot.phase]
+	hud.show_state({
+		"pilot": "AUTOPILOT: %s" % phase if autopilot else "MANUAL",
+		"engine": null if autopilot else throttle,
+		"rpm": st.get("rpm", 0.0),
+		"helm": null if autopilot else helm,
+		"max_rudder_deg": max_rudder_deg,
+		"rudder_deg": st.get("rudder_deg", 0.0),
+		"speed": st.get("surge", 0.0),
+		"heading_deg": rad_to_deg(atan2(fwd.x, -fwd.z)),
+		"view": ["1 ORBIT", "2 HELM", "3 ON FOOT"][cams.mode],
+		"graphics": GraphicsQuality.name_of(graphics),
+	})
 
 func _unhandled_input(event : InputEvent) -> void:
-	if cams.handle_input(event): return
+	if hud.handle_input(event) or cams.handle_input(event): return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_G:
+		graphics = ((graphics + 1) % GraphicsQuality.Level.size()) as GraphicsQuality.Level
+		GraphicsQuality.apply(_environment(), get_viewport(), graphics)
+		return
 	if not (event is InputEventKey and event.pressed): return
 	if cams.mode == ShipCameras.Mode.WALK: return # WASD and Space walk
 	match event.keycode:

@@ -21,6 +21,9 @@ In the slice: **1** orbit view (hold the right mouse button and move to orbit, w
 distance), **2** helm view from the bridge (right mouse button to look around), **3** on foot
 aboard (WASD, Shift to run, Space to jump, mouse to look; Esc frees the mouse). Ship: W/S
 engine order, A/D helm, Space stop, P autopilot on/off (the ship keys pause while you walk).
+**Tab** hides the HUD bar, **G** cycles lighting: LOW (2x MSAA, no GI), MEDIUM (SSAO + SSIL,
+SMAA), HIGH (MEDIUM + SDFGI global illumination); it starts on HIGH with a discrete GPU, LOW
+otherwise.
 
 Other entry points:
 
