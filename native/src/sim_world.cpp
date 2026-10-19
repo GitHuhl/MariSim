@@ -85,6 +85,7 @@ void SimWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_ocean_min_wavelength", "metres"), &SimWorld::set_ocean_min_wavelength);
 	ClassDB::bind_method(D_METHOD("set_ocean_depth", "metres"), &SimWorld::set_ocean_depth);
 	ClassDB::bind_method(D_METHOD("add_ocean_cascade", "params", "map_size"), &SimWorld::add_ocean_cascade);
+	ClassDB::bind_method(D_METHOD("clear_ocean_cascades"), &SimWorld::clear_ocean_cascades);
 	ClassDB::bind_method(D_METHOD("get_ocean_height", "x", "z"), &SimWorld::get_ocean_height);
 
 	ClassDB::bind_static_method("SimWorld", D_METHOD("make_ship_hull", "length", "beam", "depth"), &SimWorld::make_ship_hull);
@@ -197,6 +198,10 @@ int SimWorld::add_ocean_cascade(Object *params, int map_size) {
 	const int index = world.add_ocean_cascade(p, offset.get_type() == Variant::NIL ? 0.0 : double(offset));
 	ERR_FAIL_COND_V_MSG(index < 0, -1, "Invalid cascade parameters.");
 	return index;
+}
+
+void SimWorld::clear_ocean_cascades() {
+	world.clear_ocean_cascades();
 }
 
 double SimWorld::get_ocean_height(double x, double z) const {

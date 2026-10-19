@@ -39,6 +39,12 @@ int World::add_ocean_cascade(const ocean::CascadeParams &params, double time_off
 	return index;
 }
 
+void World::clear_ocean_cascades() {
+	waves.clear();
+	time_offsets.clear();
+	cascade_times.clear();
+}
+
 double World::ocean_height(double x, double z) const {
 	return waves.cascade_count() > 0 ? waves.height(x, z) : 0.0;
 }

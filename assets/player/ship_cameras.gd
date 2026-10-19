@@ -4,8 +4,9 @@ class_name ShipCameras extends Node
 ##      for distance, Q/E to turn
 ##   2  helm: from the bridge (the pack's `camera_bridge` node); hold the right mouse button
 ##      and move to look around
-##   3  on foot: walk the ship, first person. WASD, Shift runs, Space jumps, the mouse looks
-##      (captured; Esc frees it, a click takes it back)
+##   3  on foot: walk the ship, first person, starting on the bridge (or the pack's spawn_crew
+##      point). WASD, Shift runs, Space jumps, the mouse looks (captured; Esc frees it, a
+##      click takes it back)
 ##
 ##   var cams := ShipCameras.new(); add_child(cams)
 ##   cams.setup(camera, ship_node, pack)
@@ -32,8 +33,9 @@ var _dragging := false
 func setup(cam : Camera3D, ship_node : Node3D, pack : VesselPack) -> void:
 	camera = cam
 	ship = ship_node
-	helm_eye = pack.viewpoint("camera_bridge").transform
-	walker.setup(pack.visual_triangles(), Vector2(helm_eye.origin.x, 0.0))
+	helm_eye = pack.viewpoint(VesselPack.BRIDGE_NODE).transform
+	var spawn := pack.crew_spawn() # the bridge unless the pack has a spawn_crew point
+	walker.setup(pack.walk_triangles(), spawn.position, spawn.yaw)
 
 func set_mode(m : Mode) -> void:
 	if m == mode: return
@@ -41,8 +43,6 @@ func set_mode(m : Mode) -> void:
 	_dragging = false
 	if mode == Mode.WALK:
 		walker.respawn()
-		walker.yaw = 0.0
-		walker.pitch = 0.0
 	_set_captured(mode == Mode.WALK)
 
 func update(delta : float) -> void:

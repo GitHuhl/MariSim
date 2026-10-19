@@ -246,6 +246,39 @@ bool same_state(const BodyState &a, const BodyState &b) {
 	return std::memcmp(&a, &b, sizeof(BodyState)) == 0;
 }
 
+// Weather change: clearing the cascades flattens the sea; re-adding the same cascades later
+// gives exactly the sea a world that never cleared them has at that time.
+void test_clear_ocean_cascades() {
+	World a = wave_world({ 0, 0, 0 });
+	World b = wave_world({ 0, 0, 0 });
+	for (int i = 0; i < 600; ++i) {
+		a.step();
+		b.step();
+	}
+	const std::vector<double> offsets = b.ocean_time_offsets();
+	std::vector<ocean::CascadeParams> params;
+	for (int i = 0; i < b.ocean().cascade_count(); ++i) {
+		params.push_back(b.ocean().cascade(i).params());
+	}
+	b.clear_ocean_cascades();
+	check(b.ocean().cascade_count() == 0 && b.ocean_height(13.0, -7.0) == 0.0, "cleared ocean is flat");
+	for (size_t i = 0; i < params.size(); ++i) {
+		b.add_ocean_cascade(params[i], offsets[i]);
+	}
+	// Both evaluate the sea at the start of each step: compare from the next step on.
+	for (int i = 0; i < 60; ++i) {
+		a.step();
+		b.step();
+	}
+	double worst = 0.0;
+	for (int k = 0; k < 20; ++k) {
+		const double x = 37.0 * k - 300.0, z = 11.0 * k * k - 150.0;
+		worst = std::max(worst, std::fabs(a.ocean_height(x, z) - b.ocean_height(x, z)));
+	}
+	check(worst < 1e-9, "re-added cascades match the uncleared sea", worst, 1e-9);
+	check(same_state(a.body(0).state, b.body(0).state), "ship's motion is bit-identical after the rebuild");
+}
+
 void test_waves_determinism_and_translation() {
 	World a = wave_world({ 0, 0, 0 });
 	World b = wave_world({ 0, 0, 0 });
@@ -1039,6 +1072,7 @@ int main() {
 	test_hull_pressure_patch();
 	test_estimate_loading();
 	test_thrust_and_wake_in_world();
+	test_clear_ocean_cascades();
 	test_waves_determinism_and_translation();
 	test_turbulence_sources();
 	test_far_waves();

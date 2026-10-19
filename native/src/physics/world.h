@@ -113,6 +113,8 @@ public:
 	ocean::WaveField &ocean() { return waves; }
 	const ocean::WaveField &ocean() const { return waves; }
 	int add_ocean_cascade(const ocean::CascadeParams &params, double time_offset);
+	// Remove every cascade (flat water) so a new sea state can be added at the current time.
+	void clear_ocean_cascades();
 	double ocean_height(double x, double z) const;
 	const std::vector<double> &ocean_time_offsets() const { return time_offsets; }
 

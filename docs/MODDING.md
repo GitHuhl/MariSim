@@ -161,13 +161,39 @@ them visually instead of typing coordinates:
 | `prop_<name>`, `rudder_<name>`, `thruster_<name>` | Position/orientation of propulsion units (match `dynamics.cfg` sections) |
 | `bitt_*`, `fairlead_*` | Mooring points |
 | `light_<type>_*` | Navigation lights (`masthead`, `side_port`, `side_starboard`, `stern`, `anchor`, ...) |
-| `camera_bridge`, `camera_*` | Viewpoints |
+| `camera_bridge` | **Helm view** (key 2): an empty at eye height where the helmsman stands, looking along its glTF -Z axis (in Blender: point the empty's local **+Y** axis where the helmsman looks, usually the bow; the exporter turns Blender +Y into glTF -Z). On foot (key 3) starts here too, dropped to the floor below it. **Implemented.** |
+| `spawn_crew` | Optional: where on foot (key 3) starts instead of the bridge; place it at about eye height above a floor, facing where the player should look. **Implemented.** |
+| `walk_collision*` | Optional mesh(es) people on board walk on and bump into: floors, decks, stairs (risers ≤ 0.45 m, or a ramp), walls, railings. Never rendered. Without one the rendered model is used, which is fine for simple models; use it when the visual model has gaps, glass, thin rails, ladders or detail you want smoothed. **Implemented.** |
+| `camera_*` | Other viewpoints (planned) |
 | `exhaust_*` | Funnel smoke emitters |
 | `spray_*` | Extra bow spray emitters (otherwise derived from the waterline) |
 | `radar_*` | Rotating parts (spin rate from `vessel.cfg`) |
 
 Animations inside the glTF (cranes, ramps, radar) are played through the same names. LODs:
 `<mesh>_LOD1`, `_LOD2` siblings.
+
+Names are matched case-insensitively. Hidden objects (`physics_hull*` and the other collision
+patterns, `walk_collision*`) are removed from the rendered scene when the pack loads; they can
+use any material. Empties (`camera_bridge`, `spawn_crew`) carry only a position and
+orientation: in Blender, *Add > Empty > Plain Axes*, name it, and export with the model (glTF
+keeps empties as nodes).
+
+Without Blender, the same points can go in `vessel.cfg` (vessel frame, facing the bow):
+
+```ini
+[views]
+camera_bridge=Vector3(0, 11.4, 18.6)   ; helm eye; on foot starts below it
+spawn_crew=Vector3(0, 8.4, 12.0)       ; optional
+```
+
+A node in the model wins over the cfg entry. With neither, the bridge is guessed (centreline,
+three quarters of the model's height, a quarter length aft) and the checker says so.
+
+**Walkable spaces.** People are a 1.75 m tall, 0.6 m wide capsule: doors at least 0.8 m wide
+and 1.9 m high, steps up to 0.45 m (stairs: 0.15-0.25 m risers), anything above that is a wall.
+Walking overboard puts you back at the start point. The demo coaster
+(`tools/make_test_models.gd`) is a worked example: wheelhouse with windows and a starboard door
+to the bridge wing, stairs down to the main deck.
 
 ## Physics hull
 

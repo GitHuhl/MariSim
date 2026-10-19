@@ -15,6 +15,7 @@ godot4 -e                        # open the editor (or `godot4` to run)
 marisim-smoke                    # GPU-free smoke test (see below)
 marisim-vessel init ship.glb     # turn a ship model into a vessel pack (docs/MODDING.md)
 godot4 --path . res://scenes/harbour_slice.tscn   # the vertical slice: harbour, tugs, lines
+godot4 --path . res://scenes/open_ocean.tscn      # any vessel pack alone at sea (sea trials)
 ```
 
 In the slice: **1** orbit view (hold the right mouse button and move to orbit, wheel or R/F for
@@ -23,7 +24,10 @@ aboard (WASD, Shift to run, Space to jump, mouse to look; Esc frees the mouse). 
 engine order, A/D helm, Space stop, P autopilot on/off (the ship keys pause while you walk).
 **Tab** hides the HUD bar, **G** cycles lighting: LOW (2x MSAA, no GI), MEDIUM (SSAO + SSIL,
 SMAA), HIGH (MEDIUM + SDFGI global illumination); it starts on HIGH with a discrete GPU, LOW
-otherwise.
+otherwise. **F1** opens settings: lighting and anti-aliasing (Auto, Off, FXAA, SMAA, TAA,
+TAA + SMAA, MSAA 2x/4x/8x; remembered in `user://settings.cfg`), weather (sea state preset,
+wind speed and direction, wave height, swell, visibility; the ship feels the new sea too) and,
+in the open-ocean scene, which vessel pack to sail (F5 restarts at sea).
 
 Other entry points:
 
@@ -31,7 +35,7 @@ Other entry points:
 | --- | --- |
 | `nix-build -A native` | Pure, sandboxed build of the GDExtension |
 | `nix-build -A nativeTests` | C++ unit tests (`native/tests/`); the build fails if a test fails |
-| `marisim-smoke` (in `nix-shell`) | On software Vulkan (lavapipe) under Xvfb, no GPU needed: imports the project, checks the GDExtension loads, compares the CPU ocean with the GPU render texel by texel, renders the main scene, the buoy scene (`tests/ocean_buoys.tscn`) and a ship floating 7700 km from the origin (`tests/hull_float.tscn`, asserts it floats and throws spray) its wake (`tests/wake.tscn`, checks the wake mask against the model) vessel packs (`tests/vessels.tscn`: demo pack, bare glb, hidden collision hull, cfg round trip) a ship's Kelvin and turbulent wake (`tests/ship_waves.tscn`, checked against theory), far-field wave particles reflecting off a quay (`tests/far_waves.tscn`, GPU map vs CPU) a harbour channel (`tests/harbour.tscn`: quay reflects, beach absorbs) the vertical slice (`tests/slice_headless.gd` physics only, then `tests/slice.tscn` rendered: a ship taken to sea and back alongside by the pilot) and the ship views (`tests/ship_cameras.gd`: helm viewpoint, walking on deck) to `smoke-out/`; also runs the vessel checker and the GPU-vs-CPU ship-wave tests (open water and with obstacles), and fails on any script/shader/engine error. |
+| `marisim-smoke` (in `nix-shell`) | On software Vulkan (lavapipe) under Xvfb, no GPU needed: imports the project, checks the GDExtension loads, compares the CPU ocean with the GPU render texel by texel, renders the main scene, the buoy scene (`tests/ocean_buoys.tscn`) and a ship floating 7700 km from the origin (`tests/hull_float.tscn`, asserts it floats and throws spray) its wake (`tests/wake.tscn`, checks the wake mask against the model) vessel packs (`tests/vessels.tscn`: demo pack, bare glb, hidden collision hull, cfg round trip) a ship's Kelvin and turbulent wake (`tests/ship_waves.tscn`, checked against theory), far-field wave particles reflecting off a quay (`tests/far_waves.tscn`, GPU map vs CPU) a harbour channel (`tests/harbour.tscn`: quay reflects, beach absorbs) the vertical slice (`tests/slice_headless.gd` physics only, then `tests/slice.tscn` rendered: a ship taken to sea and back alongside by the pilot) the ship views (`tests/ship_cameras.gd`: helm viewpoint, walking from the bridge down to the deck) and the open-ocean scene (`tests/open_ocean.tscn`: speed trial, weather rebuilds the physics sea) to `smoke-out/`; also runs the vessel checker and the GPU-vs-CPU ship-wave tests (open water and with obstacles), and fails on any script/shader/engine error. |
 
 The same targets exist as a flake for those who use flakes (`nix develop`, `nix flake check`,
 `nix run .#smoke`); `flake.nix`, `shell.nix` and `default.nix` all build from `nix/project.nix`.

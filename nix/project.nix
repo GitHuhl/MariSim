@@ -166,6 +166,11 @@ let
       gd --resolution 1280x720 --fixed-fps 30 --quit-after 1000 \
         --write-movie "$out/slice/frame.png" res://tests/slice.tscn 2>&1 | tee -a "$log"
 
+      echo ">> open ocean: full ahead, weather presets rebuild the physics sea, settings panel -> $out/ocean"
+      mkdir -p "$out/ocean"
+      gd --resolution 1280x720 --fixed-fps 30 --quit-after 1000 \
+        --write-movie "$out/ocean/frame.png" res://tests/open_ocean.tscn 2>&1 | tee -a "$log"
+
       echo ">> harbour scene: ship waves, surf and wake between a quay and a beach -> $out/harbour"
       mkdir -p "$out/harbour"
       gd --resolution 1280x720 --fixed-fps 30 --quit-after 1000 \

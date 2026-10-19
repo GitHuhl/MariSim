@@ -7,7 +7,8 @@ class_name ShipWalker extends RefCounted
 ## frame, so queries never see a stale world transform of a ship that moves every frame.
 ##
 ##   var walker := ShipWalker.new()
-##   walker.setup(pack.visual_triangles())
+##   var spawn := pack.crew_spawn()
+##   walker.setup(pack.walk_triangles(), spawn.position, spawn.yaw)
 ##   # every frame:
 ##   walker.move(delta, Vector2(strafe, forward), running, jump)
 ##   camera.global_transform = ship.global_transform * walker.eye_transform()
@@ -28,15 +29,18 @@ var pitch := 0.0
 var vertical_speed := 0.0
 var on_ground := false
 var spawn_point := Vector3.ZERO
+var spawn_yaw := 0.0
 
 var _space := RID()
 var _body := RID()
 var _mesh := RID()
 var _capsule := RID()
 
-## triangles: vessel-frame triangle list (VesselPack.visual_triangles()). Stands the walker on
-## the highest surface at `spawn_xz` (vessel x, z), or near midships if there's none there.
-func setup(triangles : PackedVector3Array, spawn_xz := Vector2.ZERO) -> bool:
+## triangles: vessel-frame triangle list (VesselPack.walk_triangles()). The walker starts on
+## the first floor below `spawn` (vessel frame; VesselPack.crew_spawn(), the bridge by
+## default), facing `yaw`; with nothing below it, on the highest surface there, else near
+## midships.
+func setup(triangles : PackedVector3Array, spawn := Vector3(0.0, 200.0, 0.0), yaw := 0.0) -> bool:
 	free_resources()
 	if triangles.is_empty(): return false
 	var ps := PhysicsServer3D
@@ -50,16 +54,19 @@ func setup(triangles : PackedVector3Array, spawn_xz := Vector2.ZERO) -> bool:
 	ps.body_set_space(_body, _space)
 	_capsule = ps.capsule_shape_create()
 	ps.shape_set_data(_capsule, { "radius": RADIUS, "height": HEIGHT - STEP })
+	spawn_yaw = yaw
+	var hit := _ray(spawn + Vector3(0.0, 0.3, 0.0), spawn - Vector3(0.0, 60.0, 0.0))
 	for dz in [0.0, -3.0, 3.0, -6.0, 6.0]:
-		var hit := _ray(Vector3(spawn_xz.x, 200.0, spawn_xz.y + dz), Vector3(spawn_xz.x, -50.0, spawn_xz.y + dz))
-		if not hit.is_empty():
-			spawn_point = hit.position
-			break
+		if not hit.is_empty(): break
+		hit = _ray(Vector3(spawn.x, 200.0, spawn.z + dz), Vector3(spawn.x, -50.0, spawn.z + dz))
+	spawn_point = hit.position if not hit.is_empty() else spawn
 	respawn()
 	return true
 
 func respawn() -> void:
 	feet = spawn_point
+	yaw = spawn_yaw
+	pitch = 0.0
 	vertical_speed = 0.0
 	on_ground = true
 

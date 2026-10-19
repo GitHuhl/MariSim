@@ -10,6 +10,12 @@ class_name VesselPack extends RefCounted
 
 ## Mesh nodes used as the physics hull and never rendered (lower-case glob patterns).
 const COLLISION_NODE_PATTERNS := ["physics_hull*", "*_physics", "col_*", "*-col", "*-colonly", "*-convcolonly"]
+## Mesh nodes people on board walk on and bump into, never rendered (docs/MODDING.md). Without
+## one, the rendered model is walked on.
+const WALK_NODE_PATTERNS := ["walk_collision*"]
+## Empties (docs/MODDING.md): the helm viewpoint and where people on foot start.
+const BRIDGE_NODE := "camera_bridge"
+const CREW_SPAWN_NODE := "spawn_crew"
 const MODEL_EXTENSIONS := ["glb", "gltf"]
 const TRUSTED_PACKS_FILE := "user://trusted_vessel_packs.cfg"
 const WATER_DENSITY := 1025.0
@@ -80,6 +86,16 @@ static func is_collision_node(node_name : String) -> bool:
 	for pattern in COLLISION_NODE_PATTERNS:
 		if n.match(pattern): return true
 	return false
+
+static func is_walk_node(node_name : String) -> bool:
+	var n := node_name.to_lower()
+	for pattern in WALK_NODE_PATTERNS:
+		if n.match(pattern): return true
+	return false
+
+## Never rendered: physics hull and walk collision meshes.
+static func is_hidden_node(node_name : String) -> bool:
+	return is_collision_node(node_name) or is_walk_node(node_name)
 
 func folder() -> String:
 	return path.get_base_dir() if _is_bare_model() else path
@@ -158,8 +174,9 @@ func _load_model() -> bool:
 		return false
 	return true
 
-## Triangles of every mesh under `root` (or only collision nodes), in the model frame.
-func _collect_triangles(collision_only : bool) -> PackedVector3Array:
+## Triangles in the model frame of the physics hull nodes ("physics"), the walk collision nodes
+## ("walk") or the rendered meshes ("visual").
+func _collect_triangles(kind : String) -> PackedVector3Array:
 	var out := PackedVector3Array()
 	var stack : Array[Node] = [_visual_template]
 	while not stack.is_empty():
@@ -167,8 +184,8 @@ func _collect_triangles(collision_only : bool) -> PackedVector3Array:
 		stack.append_array(node.get_children())
 		var mi := node as MeshInstance3D
 		if mi == null or mi.mesh == null: continue
-		var is_collision := is_collision_node(mi.name)
-		if is_collision != collision_only: continue
+		var node_kind := "physics" if is_collision_node(mi.name) else ("walk" if is_walk_node(mi.name) else "visual")
+		if node_kind != kind: continue
 		var xf := _model_transform(mi)
 		for s in mi.mesh.get_surface_count():
 			if mi.mesh.surface_get_primitive_type(s) != Mesh.PRIMITIVE_TRIANGLES: continue
@@ -200,7 +217,7 @@ func _build_hull() -> bool:
 	for node in _visual_template.find_children("*", "MeshInstance3D", true, false):
 		if is_collision_node(node.name): collision_nodes.append(node.name)
 
-	var tris := _collect_triangles(true)
+	var tris := _collect_triangles("physics")
 	if not tris.is_empty():
 		options["keep_if_closed"] = true
 		hull = SimWorld.hull_from_mesh(tris, options)
@@ -208,7 +225,7 @@ func _build_hull() -> bool:
 			hull_source = "collision node %s, %s" % [", ".join(collision_nodes), "used as modelled" if not hull.lofted else "not closed: lofted"]
 			if hull.lofted: warnings.append("physics hull node %s is not a closed mesh; it was lofted instead" % ", ".join(collision_nodes))
 	if hull.is_empty() or not hull.ok:
-		tris = _collect_triangles(false)
+		tris = _collect_triangles("visual")
 		if tris.is_empty():
 			errors.append("the model contains no triangle meshes")
 			return false
@@ -311,14 +328,14 @@ func _first_section(prefix : String) -> String:
 			return section
 	return ""
 
-## The visual model in the vessel frame (place it at sim.get_body_transform(id)). Collision
-## hull nodes are removed, so they are never rendered.
+## The visual model in the vessel frame (place it at sim.get_body_transform(id)). Physics hull
+## and walk collision nodes are removed, so they are never rendered.
 func instantiate_visual() -> Node3D:
 	var root := Node3D.new()
 	root.name = id.validate_node_name()
 	var model := _visual_template.duplicate()
 	for node in model.find_children("*", "MeshInstance3D", true, false):
-		if not is_collision_node(node.name): continue
+		if not is_hidden_node(node.name): continue
 		if node.get_child_count() == 0:
 			node.get_parent().remove_child(node)
 			node.free()
@@ -328,23 +345,52 @@ func instantiate_visual() -> Node3D:
 	root.add_child(model)
 	return root
 
-## A viewpoint in the vessel frame (camera looks along its -Z): a `camera_*` node of the model
-## (docs/MODDING.md), e.g. "camera_bridge". Without one, a guess: centreline, 3/4 of the
-## model's height, a quarter length aft (where most bridges are); `found` says which.
-func viewpoint(node_name := "camera_bridge") -> Dictionary:
-	for node in _visual_template.find_children("*", "Node3D", true, false):
-		if String(node.name).to_lower() != node_name: continue
+## A viewpoint in the vessel frame (camera looks along its -Z), e.g. "camera_bridge": the
+## model's node of that name (docs/MODDING.md), else `[views] <name>=Vector3(...)` in
+## vessel.cfg (facing the bow), else for the bridge a guess (centreline, 3/4 of the model's
+## height, a quarter length aft, where most bridges are). `source`: "node", "cfg" or "guess".
+func viewpoint(node_name := BRIDGE_NODE) -> Dictionary:
+	var node := _find_empty(node_name)
+	if node != null:
 		var xf := model_to_vessel * _model_transform(node)
-		return { "transform": Transform3D(xf.basis.orthonormalized(), xf.origin), "found": true }
+		return { "transform": Transform3D(xf.basis.orthonormalized(), xf.origin), "found": true, "source": "node" }
+	if vessel_cfg.has_section_key("views", node_name):
+		return { "transform": Transform3D(Basis.IDENTITY, vessel_cfg.get_value("views", node_name)), "found": true, "source": "cfg" }
 	var box := _visual_bounds()
 	var eye := Vector3(box.get_center().x, box.position.y + 0.75 * box.size.y, box.get_center().z + 0.25 * box.size.z)
-	return { "transform": Transform3D(Basis.IDENTITY, eye), "found": false }
+	return { "transform": Transform3D(Basis.IDENTITY, eye), "found": false, "source": "guess" }
 
-## Every rendered triangle in the vessel frame (walkable decks, walls): for people on board.
-func visual_triangles() -> PackedVector3Array:
-	var tris := _collect_triangles(false)
+## Where people on foot start (vessel frame; they drop to the floor below it) and the way they
+## face (yaw about +Y, 0 = bow): `spawn_crew` (node or [views] cfg key), else the bridge
+## viewpoint, so you start at the helm.
+func crew_spawn() -> Dictionary:
+	var v := viewpoint(CREW_SPAWN_NODE)
+	var at := "spawn_crew"
+	if v.source == "guess":
+		v = viewpoint(BRIDGE_NODE)
+		at = "bridge"
+	var xf : Transform3D = v.transform
+	var fwd := -xf.basis.z
+	return { "position": xf.origin, "yaw": atan2(-fwd.x, -fwd.z), "source": v.source, "at": at }
+
+## What people on board walk on, vessel frame: walk_collision meshes, else every rendered
+## triangle.
+func walk_triangles() -> PackedVector3Array:
+	var tris := _collect_triangles("walk")
+	if tris.is_empty(): return visual_triangles()
 	for i in tris.size(): tris[i] = model_to_vessel * tris[i]
 	return tris
+
+## Every rendered triangle in the vessel frame.
+func visual_triangles() -> PackedVector3Array:
+	var tris := _collect_triangles("visual")
+	for i in tris.size(): tris[i] = model_to_vessel * tris[i]
+	return tris
+
+func _find_empty(node_name : String) -> Node3D:
+	for node in _visual_template.find_children("*", "Node3D", true, false):
+		if String(node.name).to_lower() == node_name: return node
+	return null
 
 func _visual_bounds() -> AABB:
 	var tris := visual_triangles()
@@ -371,6 +417,14 @@ func report() -> String:
 					loading.draft, loading.mass / 1000.0, loading.centre_of_gravity.y, loading.gm, loading.roll_period])
 		if not estimated.is_empty():
 			lines.append("  estimated:     %s (write dynamics.cfg to set them)" % ", ".join(estimated))
+	if _visual_template != null:
+		var bridge := viewpoint(BRIDGE_NODE)
+		var spawn := crew_spawn()
+		var walk := not _collect_triangles("walk").is_empty()
+		lines.append("  bridge view:   %s at %v" % [{"node": "camera_bridge node", "cfg": "[views] camera_bridge", "guess": "guessed (add a camera_bridge empty)"}[bridge.source], bridge.transform.origin])
+		var start := ("on the bridge" if spawn.source != "guess" else "below the guessed bridge") if spawn.at == "bridge" \
+				else ("at the spawn_crew node" if spawn.source == "node" else "at [views] spawn_crew")
+		lines.append("  on foot:       start %s; walk on %s" % [start, "walk_collision meshes" if walk else "the rendered model (add walk_collision meshes to control it)"])
 	lines.append("  scripts:       %s" % ("none" if not has_scripts else ("enabled (trusted)" if scripts_trusted else "present, disabled")))
 	for w in warnings: lines.append("  WARNING: " + w)
 	for e in errors: lines.append("  ERROR: " + e)

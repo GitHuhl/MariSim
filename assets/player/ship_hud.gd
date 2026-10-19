@@ -37,7 +37,7 @@ func _ready() -> void:
 		row.add_child(l)
 		_labels[key] = l
 	var hint := Label.new()
-	hint.text = "Tab: hide"
+	hint.text = "Tab: hide   F1: settings"
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	hint.add_theme_font_size_override("font_size", 13)

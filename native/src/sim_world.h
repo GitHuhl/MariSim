@@ -50,6 +50,8 @@ public:
 	void set_ocean_min_wavelength(double metres);
 	void set_ocean_depth(double metres);
 	int add_ocean_cascade(godot::Object *params, int map_size);
+	// Weather change: clear, then add the new cascades (same as at start-up).
+	void clear_ocean_cascades();
 	double get_ocean_height(double x, double z) const;
 
 	// Hulls.

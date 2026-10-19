@@ -17,6 +17,12 @@ class_name GraphicsQuality extends RefCounted
 
 enum Level { LOW, MEDIUM, HIGH }
 
+## Anti-aliasing, independent of the lighting level. AUTO: 2x MSAA on LOW, SMAA otherwise.
+## MSAA hides SSAO/SSIL/SDFGI in Godot 4.6 (see above), so it's only a good pick on LOW. TAA is
+## the smoothest (and steadies SDFGI noise) but can smear fast-moving wave detail.
+enum AA { AUTO, OFF, FXAA, SMAA, TAA, TAA_SMAA, MSAA_2X, MSAA_4X, MSAA_8X }
+const AA_NAMES := ["Auto", "Off", "FXAA", "SMAA", "TAA", "TAA + SMAA", "MSAA 2x", "MSAA 4x", "MSAA 8x"]
+
 const WATER_MAT := preload('res://assets/water/mat_water.tres')
 const WATER_RENDER_MODE := "render_mode world_vertex_coords, shadows_disabled;"
 
@@ -27,9 +33,8 @@ static var _water_own_sky : Shader # OWN_SKY_REFLECTION variant (MEDIUM, HIGH)
 static func auto_level() -> Level:
 	return Level.HIGH if RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_DISCRETE_GPU else Level.LOW
 
-static func apply(env : Environment, viewport : Viewport, level : Level) -> void:
-	viewport.msaa_3d = Viewport.MSAA_2X if level == Level.LOW else Viewport.MSAA_DISABLED
-	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if level == Level.LOW else Viewport.SCREEN_SPACE_AA_SMAA
+static func apply(env : Environment, viewport : Viewport, level : Level, aa := AA.AUTO) -> void:
+	apply_aa(viewport, level, aa)
 	env.ssao_enabled = level >= Level.MEDIUM
 	env.ssao_radius = 1.5
 	env.ssao_intensity = 1.5
@@ -69,6 +74,17 @@ static func _water_sky(env : Environment, own : bool) -> void:
 	mat.set_shader_parameter(&'sky_panorama', panorama)
 	mat.set_shader_parameter(&'sky_mip_count', floorf(log(float(panorama.get_width())) / log(2.0)) + 1.0)
 	mat.set_shader_parameter(&'sky_energy', env.background_energy_multiplier)
+
+static func apply_aa(viewport : Viewport, level : Level, aa : AA) -> void:
+	if aa == AA.AUTO: aa = AA.MSAA_2X if level == Level.LOW else AA.SMAA
+	viewport.msaa_3d = {AA.MSAA_2X: Viewport.MSAA_2X, AA.MSAA_4X: Viewport.MSAA_4X, AA.MSAA_8X: Viewport.MSAA_8X}.get(aa, Viewport.MSAA_DISABLED)
+	viewport.screen_space_aa = {AA.FXAA: Viewport.SCREEN_SPACE_AA_FXAA, AA.SMAA: Viewport.SCREEN_SPACE_AA_SMAA,
+			AA.TAA_SMAA: Viewport.SCREEN_SPACE_AA_SMAA}.get(aa, Viewport.SCREEN_SPACE_AA_DISABLED)
+	viewport.use_taa = aa == AA.TAA or aa == AA.TAA_SMAA
+
+## True when this combination loses the lighting effects (MSAA with MEDIUM/HIGH).
+static func aa_hides_lighting(level : Level, aa : AA) -> bool:
+	return level > Level.LOW and aa in [AA.MSAA_2X, AA.MSAA_4X, AA.MSAA_8X]
 
 static func name_of(level : Level) -> String:
 	return Level.keys()[level]
