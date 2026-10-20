@@ -19,6 +19,7 @@ class_name ShipScene extends Node3D
 
 var sim := SimWorld.new()
 var weather := Weather.new()
+var sky := SkySystem.new()
 var pack : VesselPack
 var ship_id := -1
 var ship : Node3D
@@ -41,6 +42,9 @@ func _begin_world(origin : Array) -> void:
 	sim.set_origin(origin[0], origin[1], origin[2])
 	water.set_origin_offset(origin[0], origin[2])
 	weather.capture(water, _environment())
+	add_child(sky)
+	var mist := main.get_node_or_null("FogVolume") as FogVolume
+	sky.setup(_environment(), main.get_node("Sun"), mist.material as FogMaterial if mist != null else null)
 
 ## Rebuild the rendered and the physics ocean (and fog) from `weather`.
 func apply_weather() -> void:
@@ -77,7 +81,7 @@ func _begin_ship(obstacles : WakeObstacles = null, vessel_paths := PackedStringA
 	add_child(spray)
 	for n in [wake, far, spray]: GraphicsQuality.exclude_from_gi(n)
 	add_child(settings)
-	settings.setup(weather, graphics, aa, vessel_paths, vessel_names, current_vessel)
+	settings.setup(weather, sky, graphics, aa, vessel_paths, vessel_names, current_vessel)
 	var com : PackedFloat64Array = sim.get_body_state(ship_id).centre_of_mass
 	settings.show_wave_height(Weather.measure_hs(sim, com[0], com[2]))
 	settings.lighting_changed.connect(func(level):
@@ -115,6 +119,7 @@ func _controls(_dt : float) -> void:
 
 func sync_visuals() -> void:
 	water.set_wave_time(sim.get_time())
+	sky.update(sim.get_time())
 	ship.transform = sim.get_body_transform(ship_id)
 	wake.update()
 	far.update(sim)
@@ -147,6 +152,7 @@ func _hud() -> void:
 		"speed": st.get("surge", (st.velocity as Vector3).dot(fwd)), # through the water / over ground
 		"heading_deg": rad_to_deg(atan2(fwd.x, -fwd.z)),
 		"view": ["1 ORBIT", "2 HELM", "3 ON FOOT"][cams.mode],
+		"time": sky.current_time() if sky.available and sky.enabled else -1.0,
 		"graphics": "%s / %s" % [GraphicsQuality.name_of(graphics), GraphicsQuality.AA_NAMES[aa]],
 	})
 

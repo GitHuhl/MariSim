@@ -15,6 +15,17 @@ env.Append(CPPPATH=["src/"])
 env.Append(CXXFLAGS=["-Wall"])
 sources = Glob("src/*.cpp") + Glob("src/ocean/*.cpp") + Glob("src/physics/*.cpp")
 
+# The Prague sky model (thirdparty, Apache-2.0) throws C++ exceptions; it and its wrapper
+# (src/sky, which catches them all) are built with exceptions on. Nothing else is.
+env_sky = env.Clone()
+for flags in ("CXXFLAGS", "CCFLAGS"):
+    env_sky[flags] = [f for f in env_sky[flags] if f != "-fno-exceptions"]
+env_sky.Append(CXXFLAGS=["-fexceptions"])
+env_third = env_sky.Clone()
+env_third.Append(CXXFLAGS=["-w"])  # upstream code: keep its warnings out of ours
+sources += [env_sky.SharedObject(f) for f in Glob("src/sky/*.cpp")]
+sources += [env_third.SharedObject(f) for f in Glob("thirdparty/pragueskymodel/*.cpp")]
+
 library = env.SharedLibrary(
     "bin/libmarisim{}{}".format(env["suffix"], env["SHLIBSUFFIX"]),
     source=sources,

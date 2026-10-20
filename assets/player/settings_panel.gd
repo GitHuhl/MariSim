@@ -1,10 +1,11 @@
 class_name SettingsPanel extends CanvasLayer
 ## In-game settings (F1): lighting and anti-aliasing (kept in user://settings.cfg), weather
-## (sea state preset, wind, wave height, swell, visibility) and, where the scene offers it, a
-## vessel to sail. Emits signals; the scene applies them.
+## (sea state preset, wind, wave height, swell, visibility), the sky (time, date, latitude, air
+## clarity, exposure; SkySystem) and, where the scene offers it, a vessel to sail. Graphics and
+## weather go out as signals for the scene to apply; the sky is set directly.
 ##
 ##   var panel := SettingsPanel.new(); add_child(panel)
-##   panel.setup(weather, lighting, aa, vessel_paths, current_vessel)  # vessel_paths may be []
+##   panel.setup(weather, sky, lighting, aa, vessel_paths, vessel_names, current_vessel)  # vessel_paths may be []
 ##   panel.lighting_changed.connect(...); panel.weather_changed.connect(...)
 
 signal lighting_changed(level : GraphicsQuality.Level)
@@ -16,6 +17,7 @@ const CONFIG := "user://settings.cfg"
 const WEATHER_DELAY := 0.3 ## s after the last slider move before the sea is rebuilt
 
 var weather : Weather
+var sky : SkySystem
 var _lighting : OptionButton
 var _aa : OptionButton
 var _aa_note : Label
@@ -51,8 +53,9 @@ static func load_value(section : String, key : String, default : Variant) -> Var
 	return c.get_value(section, key, default)
 
 # --- UI --------------------------------------------------------------------------------------
-func setup(w : Weather, lighting : GraphicsQuality.Level, aa : GraphicsQuality.AA, vessel_paths := PackedStringArray(), vessel_names := PackedStringArray(), current_vessel := "") -> void:
+func setup(w : Weather, sky_system : SkySystem, lighting : GraphicsQuality.Level, aa : GraphicsQuality.AA, vessel_paths := PackedStringArray(), vessel_names := PackedStringArray(), current_vessel := "") -> void:
 	weather = w
+	sky = sky_system
 	_vessel_paths = vessel_paths
 	layer = 11
 	visible = false
@@ -68,11 +71,16 @@ func setup(w : Weather, lighting : GraphicsQuality.Level, aa : GraphicsQuality.A
 	style.set_content_margin_all(16)
 	panel.add_theme_stylebox_override("panel", style)
 	panel.position = Vector2(24, 56)
-	panel.custom_minimum_size = Vector2(420, 0)
 	add_child(panel)
+	# Scrolls when the window is shorter than the panel.
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(440, minf(760.0, get_viewport().get_visible_rect().size.y - 90.0))
+	panel.add_child(scroll)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
-	panel.add_child(box)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(box)
 	_title(box, "Settings  (F1 closes)")
 
 	_title(box, "Graphics")
@@ -114,6 +122,8 @@ func setup(w : Weather, lighting : GraphicsQuality.Level, aa : GraphicsQuality.A
 	box.add_child(_hs)
 	_sync_weather_controls()
 
+	_sky_section(box)
+
 	if not vessel_paths.is_empty():
 		_title(box, "Vessel")
 		_vessels = _option(box, "Ship", Array(vessel_names), maxi(0, vessel_paths.find(current_vessel)))
@@ -125,6 +135,69 @@ func setup(w : Weather, lighting : GraphicsQuality.Level, aa : GraphicsQuality.A
 ## Show the measured significant wave height (after the scene rebuilt the sea).
 func show_wave_height(hs : float) -> void:
 	_hs.text = "Significant wave height here: %.1f m" % hs
+
+const MONTHS := ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+const MONTH_START := [1, 32, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335]
+const SPEEDS := [0.0, 1.0, 10.0, 60.0, 600.0]
+const SPEED_NAMES := ["Paused", "Real time", "10x", "60x (1 h per min)", "600x"]
+
+# Sky (SkySystem, the Prague sky model): applied immediately, it re-bakes in the background.
+func _sky_section(box : VBoxContainer) -> void:
+	_title(box, "Sky")
+	if sky == null or not sky.available:
+		var l := Label.new()
+		l.text = "Fixed panorama: %s" % (sky.error if sky != null else "no sky system")
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD
+		l.add_theme_font_size_override("font_size", 13)
+		l.add_theme_color_override("font_color", Color(1.0, 0.8, 0.45))
+		box.add_child(l)
+		return
+	var model := _option(box, "Sky", ["Physical (Prague sky model)", "Fixed panorama"], 0 if sky.enabled else 1)
+	model.item_selected.connect(func(i): sky.set_enabled(i == 0))
+	_sky_slider(box, "Time of day", 0.0, 24.0, 0.05, sky.current_time(),
+			func(v): return "%02d:%02d" % [int(v) % 24, int(fmod(v, 1.0) * 60.0)], func(v): sky.set_time_of_day(v))
+	var speed := _option(box, "Time speed", SPEED_NAMES, maxi(0, SPEEDS.find(sky.time_speed)))
+	speed.item_selected.connect(func(i): sky.set_time_speed(SPEEDS[i]))
+	_sky_slider(box, "Date", 1.0, 365.0, 1.0, sky.day_of_year, _date_text, func(v): sky.day_of_year = v)
+	_sky_slider(box, "Latitude", -70.0, 70.0, 0.5, sky.latitude,
+			func(v): return "%.1f° %s" % [absf(v), "N" if v >= 0.0 else "S"], func(v): sky.latitude = v)
+	_sky_slider(box, "Air clarity", 20.0, 131.8, 0.5, sky.visibility, func(v): return "%.0f km" % v, func(v): sky.visibility = v)
+	_sky_slider(box, "Sea albedo", 0.0, 1.0, 0.01, sky.albedo, func(v): return "%.2f" % v, func(v): sky.albedo = v)
+	_sky_slider(box, "Exposure", -3.0, 3.0, 0.1, sky.exposure_bias, func(v): return "%+.1f EV" % v, func(v): sky.exposure_bias = v)
+	var info := Label.new()
+	info.add_theme_font_size_override("font_size", 13)
+	info.add_theme_color_override("font_color", Color(0.7, 0.8, 0.9))
+	box.add_child(info)
+	var show_sun := func():
+		info.text = "Sun %.1f° up, bearing %03d°" % [sky.sun_elevation, int(sky.sun_azimuth)] if sky.sun_elevation > -0.27 \
+				else "Sun %.1f° below the horizon" % -sky.sun_elevation
+	sky.baked.connect(show_sun)
+	show_sun.call()
+
+static func _date_text(v : float) -> String:
+	var d := int(v)
+	var m := 11
+	while m > 0 and d < MONTH_START[m]: m -= 1
+	return "%d %s" % [d - MONTH_START[m] + 1, MONTHS[m]]
+
+func _sky_slider(parent : Control, label : String, lo : float, hi : float, step : float, value : float, fmt : Callable, apply : Callable) -> void:
+	var row := _row(parent, label)
+	var s := HSlider.new()
+	s.min_value = lo
+	s.max_value = hi
+	s.step = step
+	s.value = value
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(s)
+	var v := Label.new()
+	v.custom_minimum_size = Vector2(80, 0)
+	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	v.text = fmt.call(value)
+	row.add_child(v)
+	s.value_changed.connect(func(x):
+		v.text = fmt.call(x)
+		apply.call(x))
 
 func set_lighting(level : GraphicsQuality.Level) -> void:
 	_quiet = true

@@ -29,13 +29,21 @@ TAA + SMAA, MSAA 2x/4x/8x; remembered in `user://settings.cfg`), weather (sea st
 wind speed and direction, wave height, swell, visibility; the ship feels the new sea too) and,
 in the open-ocean scene, which vessel pack to sail (F5 restarts at sea).
 
+The sky is physical: the [Prague sky model](https://cgg.mff.cuni.cz/publications/skymodel-2021/)
+(Wilkie et al. 2021), baked from the sun position (time of day, date, latitude), air clarity and
+sea albedo, and it drives the sun light, fog colour and water reflections; the clock follows the
+simulation. F1 > Sky sets time, time speed, date, latitude, air clarity, albedo and exposure, or
+switches back to the fixed panorama. Its 103 MB dataset is fetched by Nix (pinned, not in git)
+the first time you enter `nix-shell`; outside it, put `PragueSkyModelGround.dat` in
+`~/.local/share/marisim/sky/`.
+
 Other entry points:
 
 | Command | What it does |
 | --- | --- |
 | `nix-build -A native` | Pure, sandboxed build of the GDExtension |
 | `nix-build -A nativeTests` | C++ unit tests (`native/tests/`); the build fails if a test fails |
-| `marisim-smoke` (in `nix-shell`) | On software Vulkan (lavapipe) under Xvfb, no GPU needed: imports the project, checks the GDExtension loads, compares the CPU ocean with the GPU render texel by texel, renders the main scene, the buoy scene (`tests/ocean_buoys.tscn`) and a ship floating 7700 km from the origin (`tests/hull_float.tscn`, asserts it floats and throws spray) its wake (`tests/wake.tscn`, checks the wake mask against the model) vessel packs (`tests/vessels.tscn`: demo pack, bare glb, hidden collision hull, cfg round trip) a ship's Kelvin and turbulent wake (`tests/ship_waves.tscn`, checked against theory), far-field wave particles reflecting off a quay (`tests/far_waves.tscn`, GPU map vs CPU) a harbour channel (`tests/harbour.tscn`: quay reflects, beach absorbs) the vertical slice (`tests/slice_headless.gd` physics only, then `tests/slice.tscn` rendered: a ship taken to sea and back alongside by the pilot) the ship views (`tests/ship_cameras.gd`: helm viewpoint, walking from the bridge down to the deck) and the open-ocean scene (`tests/open_ocean.tscn`: speed trial, weather rebuilds the physics sea) to `smoke-out/`; also runs the vessel checker and the GPU-vs-CPU ship-wave tests (open water and with obstacles), and fails on any script/shader/engine error. |
+| `marisim-smoke` (in `nix-shell`) | On software Vulkan (lavapipe) under Xvfb, no GPU needed: imports the project, checks the GDExtension loads, compares the CPU ocean with the GPU render texel by texel, renders the main scene, the buoy scene (`tests/ocean_buoys.tscn`) and a ship floating 7700 km from the origin (`tests/hull_float.tscn`, asserts it floats and throws spray) its wake (`tests/wake.tscn`, checks the wake mask against the model) vessel packs (`tests/vessels.tscn`: demo pack, bare glb, hidden collision hull, cfg round trip) a ship's Kelvin and turbulent wake (`tests/ship_waves.tscn`, checked against theory), far-field wave particles reflecting off a quay (`tests/far_waves.tscn`, GPU map vs CPU) a harbour channel (`tests/harbour.tscn`: quay reflects, beach absorbs) the vertical slice (`tests/slice_headless.gd` physics only, then `tests/slice.tscn` rendered: a ship taken to sea and back alongside by the pilot) the ship views (`tests/ship_cameras.gd`: helm viewpoint, walking from the bridge down to the deck) the open-ocean scene (`tests/open_ocean.tscn`: speed trial, weather rebuilds the physics sea) and the physical sky through a day (`tests/sky.tscn`, frames in `smoke-out/sky`) to `smoke-out/`; also runs the vessel checker and the GPU-vs-CPU ship-wave tests (open water and with obstacles), and fails on any script/shader/engine error. |
 
 The same targets exist as a flake for those who use flakes (`nix develop`, `nix flake check`,
 `nix run .#smoke`); `flake.nix`, `shell.nix` and `default.nix` all build from `nix/project.nix`.

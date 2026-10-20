@@ -28,7 +28,7 @@ func _ready() -> void:
 	row.add_theme_constant_override("separation", 28)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_child(row)
-	for key in ["pilot", "engine", "rudder", "speed", "heading", "view", "graphics"]:
+	for key in ["pilot", "engine", "rudder", "speed", "heading", "time", "view", "graphics"]:
 		var l := Label.new()
 		l.add_theme_font_size_override("font_size", 16)
 		l.add_theme_color_override("font_color", Color(0.92, 0.95, 0.97))
@@ -53,7 +53,8 @@ func handle_input(event : InputEvent) -> bool:
 
 ## s: pilot (String), engine order (-1..1, or null when the autopilot drives), rpm, max_rpm,
 ## helm order (-1..1 or null), rudder_deg (actual, + starboard), max_rudder_deg,
-## speed (m/s through the water, + ahead), heading_deg (compass), view, graphics (Strings).
+## speed (m/s through the water, + ahead), heading_deg (compass), time (hours of local solar
+## time, < 0 hides it), view, graphics (Strings).
 func show_state(s : Dictionary) -> void:
 	if not visible: return
 	_labels.pilot.text = s.get("pilot", "")
@@ -67,6 +68,9 @@ func show_state(s : Dictionary) -> void:
 	var speed : float = s.get("speed", 0.0)
 	_labels.speed.text = "SPEED %.1f kn%s" % [absf(speed) * 3600.0 / 1852.0, " astern" if speed < -0.05 else ""]
 	_labels.heading.text = "HDG %03d°" % (posmod(roundi(s.get("heading_deg", 0.0)), 360))
+	var t : float = s.get("time", -1.0)
+	_labels.time.visible = t >= 0.0
+	if t >= 0.0: _labels.time.text = "%02d:%02d" % [int(t) % 24, int(fmod(t, 1.0) * 60.0)]
 	_labels.view.text = "VIEW %s" % s.get("view", "")
 	_labels.graphics.text = "GFX %s" % s.get("graphics", "")
 

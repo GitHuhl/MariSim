@@ -57,8 +57,14 @@ static func _water_sky(env : Environment, own : bool) -> void:
 	var mat : ShaderMaterial = WATER_MAT
 	if _water_shader == null: _water_shader = mat.shader
 	var panorama : Texture2D = null
+	var energy := env.background_energy_multiplier
 	if env.sky != null and env.sky.sky_material is PanoramaSkyMaterial:
 		panorama = (env.sky.sky_material as PanoramaSkyMaterial).panorama
+	elif env.sky != null and env.sky.sky_material is ShaderMaterial:
+		# The physical sky (SkySystem): its baked map, at its exposure.
+		var sky_mat := env.sky.sky_material as ShaderMaterial
+		panorama = sky_mat.get_shader_parameter(&'sky_map') as Texture2D
+		energy *= float(sky_mat.get_shader_parameter(&'exposure'))
 	if not own or panorama == null:
 		mat.shader = _water_shader
 		return
@@ -73,7 +79,13 @@ static func _water_sky(env : Environment, own : bool) -> void:
 	mat.shader = _water_own_sky
 	mat.set_shader_parameter(&'sky_panorama', panorama)
 	mat.set_shader_parameter(&'sky_mip_count', floorf(log(float(panorama.get_width())) / log(2.0)) + 1.0)
-	mat.set_shader_parameter(&'sky_energy', env.background_energy_multiplier)
+	mat.set_shader_parameter(&'sky_energy', energy)
+
+## The sky changed (SkySystem bakes): update the water's own sky reflection if it's in use.
+static func refresh_water_sky(env : Environment) -> void:
+	var mat : ShaderMaterial = WATER_MAT
+	if _water_own_sky != null and mat.shader == _water_own_sky:
+		_water_sky(env, true)
 
 static func apply_aa(viewport : Viewport, level : Level, aa : AA) -> void:
 	if aa == AA.AUTO: aa = AA.MSAA_2X if level == Level.LOW else AA.SMAA

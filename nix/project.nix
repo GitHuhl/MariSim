@@ -12,13 +12,23 @@ let
 
   sconsFlags = [ "api_version=${apiVersion}" "platform=linux" "arch=x86_64" ];
 
+  # Prague sky model coefficients (Wilkie et al. 2021), ground-level version (103 MB, sea
+  # level only, no polarisation), from the authors' link in github.com/PetrVevoda/pragueskymodel.
+  # Not in git; pinned by hash. If Google Drive refuses the download, fetch the file by hand and
+  # add it: nix-store --add-fixed sha256 PragueSkyModelGround.dat
+  skyDataset = pkgs.fetchurl {
+    name = "PragueSkyModelGround.dat";
+    url = "https://drive.usercontent.google.com/download?id=1IflyFZTJxC_N298yXq_2GK4ycIsVJZk6&export=download&confirm=t";
+    sha256 = "76bd619dc6dfcbc900c2996436dd6cf68197c03e3982fe5580f2b109ce1c71c2";
+  };
+
   # Pure build of the GDExtension.
   native = pkgs.stdenv.mkDerivation {
     pname = "marisim-native";
     version = "0.1.0";
     src = lib.fileset.toSource {
       root = ../native;
-      fileset = lib.fileset.unions [ ../native/SConstruct ../native/src ];
+      fileset = lib.fileset.unions [ ../native/SConstruct ../native/src ../native/thirdparty ];
     };
     nativeBuildInputs = [ pkgs.scons pkgs.python3 ];
     buildPhase = ''
@@ -41,7 +51,7 @@ let
     version = "0.1.0";
     src = lib.fileset.toSource {
       root = ../native;
-      fileset = lib.fileset.unions [ ../native/src/ocean ../native/src/physics ../native/tests ];
+      fileset = lib.fileset.unions [ ../native/src/ocean ../native/src/physics ../native/src/sky ../native/thirdparty ../native/tests ];
     };
     buildPhase = ''
       runHook preBuild
@@ -49,13 +59,18 @@ let
       $CXX $flags src/ocean/*.cpp tests/test_ocean.cpp -o test_ocean
       $CXX $flags src/ocean/*.cpp src/physics/*.cpp tests/test_physics.cpp -o test_physics
       $CXX $flags src/ocean/*.cpp tests/test_wake_waves.cpp -o test_wake_waves
+      # The sky model throws exceptions: it and its wrapper are built with them on.
+      $CXX -std=c++17 -O2 -fexceptions -w -c thirdparty/pragueskymodel/PragueSkyModel.cpp -o psm.o
+      $CXX ''${flags/-fno-exceptions/-fexceptions} -c src/sky/sky.cpp -o sky.o
+      $CXX $flags tests/test_sky.cpp sky.o psm.o -lpthread -o test_sky
       ./test_ocean | tee test_ocean.log
       ./test_physics | tee test_physics.log
       ./test_wake_waves | tee test_wake_waves.log
+      ./test_sky ${skyDataset} | tee test_sky.log
       runHook postBuild
     '';
     installPhase = ''
-      install -Dm644 -t $out test_ocean.log test_physics.log test_wake_waves.log
+      install -Dm644 -t $out test_ocean.log test_physics.log test_wake_waves.log test_sky.log
     '';
   };
 
@@ -85,6 +100,7 @@ let
       # Frames and the movie's audio track land here; keep Godot from importing them.
       touch "$out/.gdignore"
       export VK_DRIVER_FILES=${lavapipeIcd}
+      export MARISIM_SKY_DATASET="''${MARISIM_SKY_DATASET:-${skyDataset}}"
       export VK_ICD_FILENAMES=${lavapipeIcd}
       gd() {
         xvfb-run -a -s "-screen 0 1280x720x24" \
@@ -171,6 +187,10 @@ let
       gd --resolution 1280x720 --fixed-fps 30 --quit-after 1000 \
         --write-movie "$out/ocean/frame.png" res://tests/open_ocean.tscn 2>&1 | tee -a "$log"
 
+      echo ">> physical sky: Prague sky model through a day (noon to night) -> $out/sky"
+      mkdir -p "$out/sky"
+      MARISIM_SKY_OUT="$out/sky" gd --resolution 1280x720 res://tests/sky.tscn 2>&1 | tee -a "$log"
+
       echo ">> harbour scene: ship waves, surf and wake between a quay and a beach -> $out/harbour"
       mkdir -p "$out/harbour"
       gd --resolution 1280x720 --fixed-fps 30 --quit-after 1000 \
@@ -225,6 +245,8 @@ let
 
     GODOT_API_VERSION = apiVersion;
     LAVAPIPE_ICD = lavapipeIcd;
+    # The game looks here for the sky model's dataset (assets/sky/sky_system.gd).
+    MARISIM_SKY_DATASET = skyDataset;
 
     # SCons writes generated bindings into the godot-cpp tree, so give it a
     # writable copy (hidden dir: Godot's importer skips it).
@@ -246,5 +268,5 @@ let
   };
 in
 {
-  inherit native nativeTests smoke smokeDev vesselTool shell godot;
+  inherit native nativeTests smoke smokeDev vesselTool shell godot skyDataset;
 }

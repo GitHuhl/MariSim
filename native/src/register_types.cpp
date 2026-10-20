@@ -7,6 +7,7 @@
 
 #include "marisim_native.h"
 #include "ocean_sampler.h"
+#include "prague_sky.h"
 #include "sim_world.h"
 #include "wake_obstacles.h"
 #include "wake_wave_sim.h"
@@ -22,6 +23,7 @@ void initialize_marisim_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(SimWorld);
 	GDREGISTER_CLASS(WakeWaveSim);
 	GDREGISTER_CLASS(WakeObstacles);
+	GDREGISTER_CLASS(PragueSky);
 }
 
 void uninitialize_marisim_module(ModuleInitializationLevel p_level) {
