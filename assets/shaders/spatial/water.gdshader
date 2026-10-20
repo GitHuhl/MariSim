@@ -1,5 +1,6 @@
 shader_type spatial;
-render_mode world_vertex_coords, shadows_disabled;
+// Receives shadows (ships, quays); upstream had shadows_disabled.
+render_mode world_vertex_coords;
 /**
  * Water lighting model roughly follows the 2019 GDC talk: "Wakes, Explosions and Lighting: Interactive Water Simulation in Atlas".
  * Source: https://gpuopen.com/gdc-presentations/2019/gdc-2019-agtd6-interactive-water-simulation-in-atlas.pdf

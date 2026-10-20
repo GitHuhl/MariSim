@@ -24,7 +24,7 @@ enum AA { AUTO, OFF, FXAA, SMAA, TAA, TAA_SMAA, MSAA_2X, MSAA_4X, MSAA_8X }
 const AA_NAMES := ["Auto", "Off", "FXAA", "SMAA", "TAA", "TAA + SMAA", "MSAA 2x", "MSAA 4x", "MSAA 8x"]
 
 const WATER_MAT := preload('res://assets/water/mat_water.tres')
-const WATER_RENDER_MODE := "render_mode world_vertex_coords, shadows_disabled;"
+const WATER_RENDER_MODE := "render_mode world_vertex_coords;"
 
 static var _water_shader : Shader # as shipped (engine ambient: LOW)
 static var _water_own_sky : Shader # OWN_SKY_REFLECTION variant (MEDIUM, HIGH)
@@ -86,6 +86,20 @@ static func refresh_water_sky(env : Environment) -> void:
 	var mat : ShaderMaterial = WATER_MAT
 	if _water_own_sky != null and mat.shader == _water_own_sky:
 		_water_sky(env, true)
+
+## Sun shadows. main.tscn's light had them off (and set up soft: blur 5, normal bias 6.5, which
+## lifts shadows off thin decks). Crisp, attached shadows out to a distance that covers the ship
+## from the orbit camera; LOW uses two cascades over a shorter range.
+static func apply_shadows(sun : DirectionalLight3D, level : Level) -> void:
+	sun.shadow_enabled = true
+	sun.shadow_opacity = 1.0
+	sun.shadow_blur = 0.5
+	sun.shadow_bias = 0.03
+	sun.shadow_normal_bias = 0.8
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if level == Level.LOW else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_max_distance = 200.0 if level == Level.LOW else 400.0
+	sun.directional_shadow_blend_splits = level != Level.LOW
+	sun.directional_shadow_fade_start = 0.85
 
 static func apply_aa(viewport : Viewport, level : Level, aa : AA) -> void:
 	if aa == AA.AUTO: aa = AA.MSAA_2X if level == Level.LOW else AA.SMAA

@@ -151,6 +151,7 @@ Changes made to the imported GodotOceanWaves code (anything not listed is unmodi
 - Horizon (`water.gd`): adds a `Horizon` child mesh (`horizon_mesh.gd`) around the clipmap, rebuilt with `mesh_quality`; `horizon_extent` export. `main.tscn`: depth fog from 1.5 to 12 km, camera far plane 20 km.
 - `project.godot`: renamed to MariSim, feature tag 4.6; other `.import` / `.uid` changes are Godot's own 4.3 → 4.6 migration.
 - `README.md` moved to `docs/upstream/GodotOceanWaves-README.md`.
+- Shadows: `water.gdshader` drops `shadows_disabled`, so the sea receives ship and quay shadows (it casts none: the water mesh has shadow casting off). The ship scenes switch the sun's shadows on (`GraphicsQuality.apply_shadows`: main.tscn had them off, set up soft with blur 5 and normal bias 6.5; now opacity 1, blur 0.5, normal bias 0.8, 4 cascades over 400 m, LOW 2 over 200 m); main.tscn itself is unchanged.
 - Lighting presets: `water.gdshader` gains an `OWN_SKY_REFLECTION` block (sky panorama radiance/irradiance as emission), compiled only in the runtime variant `GraphicsQuality` builds for MEDIUM/HIGH; the shipped shader renders exactly as before. `project.godot`: `global_illumination/gi/use_half_resolution=true` (only matters when GI is on).
 
 ---

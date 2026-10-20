@@ -63,6 +63,7 @@ func _begin_ship(obstacles : WakeObstacles = null, vessel_paths := PackedStringA
 	graphics = (saved if saved >= 0 else GraphicsQuality.auto_level()) as GraphicsQuality.Level
 	aa = SettingsPanel.load_aa()
 	GraphicsQuality.apply(_environment(), get_viewport(), graphics, aa)
+	GraphicsQuality.apply_shadows(main.get_node("Sun"), graphics)
 	GraphicsQuality.exclude_from_gi(water) # follows the camera, displaced in the shader
 	GraphicsQuality.dynamic_gi(ship)
 	# The ship views drive the camera; the scene's free-fly camera script stays out of it.
@@ -86,7 +87,8 @@ func _begin_ship(obstacles : WakeObstacles = null, vessel_paths := PackedStringA
 	settings.show_wave_height(Weather.measure_hs(sim, com[0], com[2]))
 	settings.lighting_changed.connect(func(level):
 		graphics = level
-		GraphicsQuality.apply(_environment(), get_viewport(), graphics, aa))
+		GraphicsQuality.apply(_environment(), get_viewport(), graphics, aa)
+		GraphicsQuality.apply_shadows(main.get_node("Sun"), graphics))
 	settings.aa_changed.connect(func(a):
 		aa = a
 		GraphicsQuality.apply_aa(get_viewport(), graphics, aa))
@@ -163,6 +165,7 @@ func _unhandled_input(event : InputEvent) -> void:
 	if event.physical_keycode == KEY_G and not event.echo:
 		graphics = ((graphics + 1) % GraphicsQuality.Level.size()) as GraphicsQuality.Level
 		GraphicsQuality.apply(_environment(), get_viewport(), graphics, aa)
+		GraphicsQuality.apply_shadows(main.get_node("Sun"), graphics)
 		settings.set_lighting(graphics)
 		return
 	if cams.mode == ShipCameras.Mode.WALK: return # WASD and Space walk
