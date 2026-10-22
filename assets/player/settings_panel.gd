@@ -154,13 +154,20 @@ func _sky_section(box : VBoxContainer) -> void:
 		return
 	var model := _option(box, "Sky", ["Physical (Prague sky model)", "Fixed panorama"], 0 if sky.enabled else 1)
 	model.item_selected.connect(func(i): sky.set_enabled(i == 0))
-	_sky_slider(box, "Time of day", 0.0, 24.0, 0.05, sky.current_time(),
+	_sky_slider(box, "Local time", 0.0, 24.0, 0.05, sky.current_time(),
 			func(v): return "%02d:%02d" % [int(v) % 24, int(fmod(v, 1.0) * 60.0)], func(v): sky.set_time_of_day(v))
 	var speed := _option(box, "Time speed", SPEED_NAMES, maxi(0, SPEEDS.find(sky.time_speed)))
 	speed.item_selected.connect(func(i): sky.set_time_speed(SPEEDS[i]))
-	_sky_slider(box, "Date", 1.0, 365.0, 1.0, sky.day_of_year, _date_text, func(v): sky.day_of_year = v)
-	_sky_slider(box, "Latitude", -70.0, 70.0, 0.5, sky.latitude,
-			func(v): return "%.1f° %s" % [absf(v), "N" if v >= 0.0 else "S"], func(v): sky.latitude = v)
+	_sky_slider(box, "Date", 1.0, 365.0, 1.0, sky.current_day(), _date_text, func(v): sky.set_day_of_year(int(v)))
+	_sky_slider(box, "Year", 1900.0, 2100.0, 1.0, sky.current_year(), func(v): return "%d" % int(v), func(v): sky.set_year(int(v)))
+	_sky_slider(box, "Latitude", -80.0, 80.0, 0.5, sky.latitude,
+			func(v): return "%.1f° %s" % [absf(v), "N" if v >= 0.0 else "S"], func(v): sky.set_latitude(v))
+	_sky_slider(box, "Longitude", -180.0, 180.0, 0.5, sky.longitude,
+			func(v): return "%.1f° %s" % [absf(v), "E" if v >= 0.0 else "W"], func(v): sky.set_longitude(v))
+	var now := Button.new()
+	now.text = "Now (this computer's clock)"
+	now.pressed.connect(sky.set_now)
+	box.add_child(now)
 	_sky_slider(box, "Air clarity", 20.0, 131.8, 0.5, sky.visibility, func(v): return "%.0f km" % v, func(v): sky.visibility = v)
 	_sky_slider(box, "Sea albedo", 0.0, 1.0, 0.01, sky.albedo, func(v): return "%.2f" % v, func(v): sky.albedo = v)
 	_sky_slider(box, "Exposure", -3.0, 3.0, 0.1, sky.exposure_bias, func(v): return "%+.1f EV" % v, func(v): sky.exposure_bias = v)
@@ -168,11 +175,18 @@ func _sky_section(box : VBoxContainer) -> void:
 	info.add_theme_font_size_override("font_size", 13)
 	info.add_theme_color_override("font_color", Color(0.7, 0.8, 0.9))
 	box.add_child(info)
-	var show_sun := func():
-		info.text = "Sun %.1f° up, bearing %03d°" % [sky.sun_elevation, int(sky.sun_azimuth)] if sky.sun_elevation > -0.27 \
-				else "Sun %.1f° below the horizon" % -sky.sun_elevation
-	sky.baked.connect(show_sun)
-	show_sun.call()
+	var show := func():
+		var st : Dictionary = sky.state
+		if st.is_empty(): return
+		var d := sky.local_datetime()
+		info.text = "%d %s %d, %s\nSun %s\nMoon %s, %d %% lit" % [d.day, MONTHS[d.month - 1], d.year, sky.clock_text(),
+				_body_text(st.sun_elevation, st.sun_azimuth), _body_text(st.moon_elevation, st.moon_azimuth), roundi(100.0 * st.moon_illuminated)]
+	sky.baked.connect(show)
+	show.call()
+
+static func _body_text(elevation : float, azimuth : float) -> String:
+	if elevation < -0.27: return "%.1f° below the horizon" % -elevation
+	return "%.1f° up, bearing %03d°" % [elevation, int(azimuth)]
 
 static func _date_text(v : float) -> String:
 	var d := int(v)

@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <limits>
 #include <thread>
 
 namespace marisim::sky {
@@ -16,7 +17,13 @@ namespace marisim::sky {
 namespace {
 
 constexpr double SUN_ANGULAR_RADIUS = 0.004654793; // rad, as the model
-constexpr double NIGHT_LUMINANCE = 0.002 / 683.0; // moonless clear sky, ~2 mcd/m^2 (in Y units)
+// Natural night sky away from towns (airglow, zodiacal light, unresolved stars): ~22 mag per
+// square arcsecond in V, i.e. ~0.2 mcd/m^2 (in Y units). The catalogue's stars are drawn on top.
+constexpr double NIGHT_LUMINANCE = 0.0002 / 683.0;
+constexpr double MOON_RADIUS = 1737.4; // km
+constexpr double MOON_MEAN_DISTANCE = 384400.0; // km
+// Visual (V ~ photopic) illuminance of a zero-magnitude source above the atmosphere, lux.
+constexpr double LUX_MAG0 = 2.54e-6;
 constexpr double TWILIGHT_FADE = 0.026; // rad: below the model's range the sky fades ~e-fold per 1.5 degrees
 
 // XYZ -> linear sRGB (D65).
@@ -39,6 +46,36 @@ void add(Rgb &a, const Rgb &b, double w) {
 	a.r += b.r * w;
 	a.g += b.g * w;
 	a.b += b.b * w;
+}
+
+double moon_reflectance(double nm) {
+	// Lunar disc-integrated reflectance rises steadily toward the red (ROLO, Kieffer & Stone 2005;
+	// ~0.07 at 400 nm, ~0.13 at 700 nm). Only its shape matters here: the brightness comes from
+	// the Moon's magnitude.
+	return std::max(0.01, 0.10 * (1.0 + 0.0021 * (nm - 550.0)));
+}
+
+double moon_disc_shading_mean(double phase_angle) {
+	// Mean over the visible disc of the Lommel-Seeliger law mu0 / (mu0 + mu), the Moon's
+	// regolith (no limb darkening, sharp terminator), for a Sun at `phase_angle` from the viewer.
+	const int n = 64;
+	const double sx = std::sin(phase_angle), sz = std::cos(phase_angle);
+	double sum = 0.0;
+	int count = 0;
+	for (int j = 0; j < n; ++j) {
+		for (int i = 0; i < n; ++i) {
+			const double x = (i + 0.5) / n * 2.0 - 1.0, y = (j + 0.5) / n * 2.0 - 1.0;
+			const double r2 = x * x + y * y;
+			if (r2 >= 1.0) {
+				continue;
+			}
+			const double mu = std::sqrt(1.0 - r2);
+			const double mu0 = x * sx + mu * sz;
+			sum += mu0 > 0.0 ? mu0 / (mu0 + mu) : 0.0;
+			++count;
+		}
+	}
+	return count ? sum / count : 0.0;
 }
 
 } // namespace
@@ -85,11 +122,48 @@ bool Sky::load(const std::string &path, std::string &error) {
 		}
 		channel_rgb.push_back(xyz_to_rgb(x, y, z));
 	}
+	// The Sun above the air, on the CIE grid: the model's solar radiance toward a zenith sun with
+	// its transmittance divided out.
+	const PragueSkyModel::Parameters zenith = model->computeParameters(PragueSkyModel::Vector3(0.0, 0.0, 0.0),
+			PragueSkyModel::Vector3(0.0, 0.0, 1.0), M_PI / 2.0, 0.0, avail.visibility_max, 0.1);
+	solar_toa.assign(CIE_COUNT, 0.0);
+	moon_y_per_unit = 0.0;
+	for (int k = 0; k < CIE_COUNT; ++k) {
+		const double nm = CIE_START + k * CIE_STEP;
+		const double t = model->transmittance(zenith, nm, std::numeric_limits<double>::max());
+		const double l = model->sunRadiance(zenith, nm);
+		solar_toa[k] = (t > 1e-6 && std::isfinite(l)) ? l / t : 0.0;
+		moon_y_per_unit += CIE_XYZ[k][1] * solar_toa[k] * moon_reflectance(nm) * CIE_STEP;
+	}
 	return true;
 }
 
 double Sky::night_fade(double elevation) const {
 	return elevation >= avail.elevation_min ? 1.0 : std::exp((elevation - avail.elevation_min) / TWILIGHT_FADE);
+}
+
+Rgb Sky::source_sky(double elevation, double azimuth, const Conditions &c, double x, double y, double z, const double *scale) const {
+	Rgb out;
+	const double e = std::clamp(elevation, avail.elevation_min, avail.elevation_max);
+	const PragueSkyModel::Parameters p = model->computeParameters(PragueSkyModel::Vector3(0.0, 0.0, 0.0), to_model(x, y, z), e,
+			model_azimuth(azimuth), std::clamp(c.visibility, avail.visibility_min, avail.visibility_max),
+			std::clamp(c.albedo, avail.albedo_min, avail.albedo_max));
+	for (int ch = 0; ch < avail.channels; ++ch) {
+		const double l = model->skyRadiance(p, avail.channel_start + (ch + 0.5) * avail.channel_width);
+		if (std::isfinite(l) && l > 0.0) {
+			add(out, channel_rgb[ch], scale ? l * scale[ch] : l);
+		}
+	}
+	const double fade = night_fade(elevation);
+	out.r *= fade;
+	out.g *= fade;
+	out.b *= fade;
+	return out;
+}
+
+bool Sky::moonlit(const Conditions &c) const {
+	// The moonlit sky is ~10^-6 of the sunlit one: only worth evaluating once the sun is down.
+	return c.moon_elevation > avail.elevation_min - 6.0 * TWILIGHT_FADE && c.sun_elevation < 0.0 && moon_y_per_unit > 0.0;
 }
 
 Rgb Sky::radiance(const Conditions &c, double dx, double dy, double dz) const {
@@ -101,25 +175,62 @@ Rgb Sky::radiance(const Conditions &c, double dx, double dy, double dz) const {
 	if (len <= 0.0) {
 		return out;
 	}
-	const double elevation = std::clamp(c.sun_elevation, avail.elevation_min, avail.elevation_max);
-	const double fade = night_fade(c.sun_elevation);
 	// The model is for the sky above the horizon: look along the horizon at most.
-	const double y = std::max(dy / len, 1e-4);
-	const PragueSkyModel::Parameters p = model->computeParameters(PragueSkyModel::Vector3(0.0, 0.0, 0.0), to_model(dx / len, y, dz / len),
-			elevation, model_azimuth(c.sun_azimuth), std::clamp(c.visibility, avail.visibility_min, avail.visibility_max),
-			std::clamp(c.albedo, avail.albedo_min, avail.albedo_max));
-	for (int ch = 0; ch < avail.channels; ++ch) {
-		const double l = model->skyRadiance(p, avail.channel_start + (ch + 0.5) * avail.channel_width);
-		if (std::isfinite(l) && l > 0.0) {
-			add(out, channel_rgb[ch], l);
-		}
+	const double x = dx / len, y = std::max(dy / len, 1e-4), z = dz / len;
+	out = source_sky(c.sun_elevation, c.sun_azimuth, c, x, y, z, nullptr);
+	if (moonlit(c)) {
+		// The moonlit sky is the sunlit sky for a sun where the Moon is, scaled channel by
+		// channel by the Moon's spectrum over the Sun's (same scattering, dimmer, redder light).
+		const std::vector<double> k = moon_channel_scale(c);
+		add(out, source_sky(c.moon_elevation, c.moon_azimuth, c, x, y, z, k.data()), 1.0);
 	}
 	const Rgb night = xyz_to_rgb(0.85 * NIGHT_LUMINANCE, NIGHT_LUMINANCE, 1.6 * NIGHT_LUMINANCE); // bluish
-	out.r = out.r * fade + night.r;
-	out.g = out.g * fade + night.g;
-	out.b = out.b * fade + night.b;
+	add(out, night, 1.0);
 	return out;
 }
+
+double Sky::moon_toa_illuminance(const Conditions &c) const {
+	// Allen's phase law for the Moon's V magnitude, plus distance; illuminance above the air.
+	const double a = std::fabs(c.moon_phase_angle) * 180.0 / M_PI;
+	const double mag = -12.73 + 0.026 * a + 4e-9 * a * a * a * a + 5.0 * std::log10(c.moon_distance / MOON_MEAN_DISTANCE);
+	return LUX_MAG0 * std::pow(10.0, -0.4 * mag);
+}
+
+std::vector<double> Sky::moon_channel_scale(const Conditions &c) const {
+	// Moon / Sun irradiance above the air, per channel: k x reflectance / (the Sun's solid angle:
+	// solar_toa is the disc's radiance), with k setting the Moon's visual illuminance.
+	const double k = moon_toa_illuminance(c) / 683.0 / moon_y_per_unit / (M_PI * SUN_ANGULAR_RADIUS * SUN_ANGULAR_RADIUS);
+	std::vector<double> out(avail.channels);
+	for (int ch = 0; ch < avail.channels; ++ch) {
+		out[ch] = k * moon_reflectance(avail.channel_start + (ch + 0.5) * avail.channel_width);
+	}
+	return out;
+}
+
+Rgb Sky::moon_light(const Conditions &c) const {
+	Rgb out;
+	if (!model || c.moon_elevation < -0.01) {
+		return out;
+	}
+	const double ce = std::cos(c.moon_elevation);
+	const double az = model_azimuth(c.moon_azimuth);
+	const PragueSkyModel::Vector3 dir(std::cos(az) * ce, std::sin(az) * ce, std::sin(c.moon_elevation));
+	const PragueSkyModel::Parameters p = model->computeParameters(PragueSkyModel::Vector3(0.0, 0.0, 0.0), dir,
+			std::clamp(c.moon_elevation, avail.elevation_min, avail.elevation_max), az,
+			std::clamp(c.visibility, avail.visibility_min, avail.visibility_max), std::clamp(c.albedo, avail.albedo_min, avail.albedo_max));
+	const double k = moon_toa_illuminance(c) / 683.0 / moon_y_per_unit;
+	double x = 0.0, y = 0.0, z = 0.0;
+	for (int i = 0; i < CIE_COUNT; ++i) {
+		const double nm = CIE_START + i * CIE_STEP;
+		const double t = model->transmittance(p, nm, std::numeric_limits<double>::max());
+		const double l = k * solar_toa[i] * moon_reflectance(nm) * (std::isfinite(t) ? t : 0.0);
+		x += CIE_XYZ[i][0] * l * CIE_STEP;
+		y += CIE_XYZ[i][1] * l * CIE_STEP;
+		z += CIE_XYZ[i][2] * l * CIE_STEP;
+	}
+	return xyz_to_rgb(x, y, z);
+}
+
 
 Rgb Sky::sun_disc(const Conditions &c) const {
 	Rgb out;
@@ -208,6 +319,14 @@ Bake Sky::bake(const Conditions &c, int width, int threads) const {
 		b.horizon.b /= horizon_w;
 	}
 
+	b.moon_irradiance = moon_light(c);
+	if (c.moon_elevation > -M_PI / 2.0) {
+		b.moon_angular_radius = std::asin(MOON_RADIUS / c.moon_distance);
+		const double omega = M_PI * b.moon_angular_radius * b.moon_angular_radius;
+		const double mean = moon_disc_shading_mean(c.moon_phase_angle);
+		const double k = mean > 1e-6 ? 1.0 / (omega * mean) : 0.0;
+		b.moon_radiance = { b.moon_irradiance.r * k, b.moon_irradiance.g * k, b.moon_irradiance.b * k };
+	}
 	b.sun_radiance = sun_disc(c);
 	const double disc = M_PI * SUN_ANGULAR_RADIUS * SUN_ANGULAR_RADIUS; // solid angle
 	b.sun_irradiance = { b.sun_radiance.r * disc, b.sun_radiance.g * disc, b.sun_radiance.b * disc };

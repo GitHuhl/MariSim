@@ -18,6 +18,7 @@
 //  - Pure C++; the model is the only part compiled with exceptions, and none leave sky.cpp.
 //    Deterministic: every texel is independent, threads only split the rows.
 
+#include <cmath>
 #include <memory>
 #include <string>
 #include <vector>
@@ -36,6 +37,11 @@ struct Conditions {
 	double sun_azimuth = 0.0; // rad, compass bearing (from north, clockwise)
 	double visibility = 59.4; // km, ground-level meteorological range (dataset: 20..131.8)
 	double albedo = 0.1; // ground (sea) albedo, 0..1
+	// The Moon (astro.h sky_state); elevation -pi/2: no Moon.
+	double moon_elevation = -M_PI / 2.0; // rad, apparent
+	double moon_azimuth = 0.0; // rad, compass
+	double moon_phase_angle = M_PI; // rad, Sun-Moon-observer (0 full)
+	double moon_distance = 384400.0; // km
 };
 
 struct Bake {
@@ -47,6 +53,12 @@ struct Bake {
 	Rgb horizon; // mean sky radiance 0-3 degrees above the horizon
 	Rgb zenith;
 	double sun_elevation = 0.0; // as baked (rad)
+	// Moonlight: irradiance on a surface facing the Moon (after the atmosphere), and the
+	// radiance scale of the disc for Lommel-Seeliger shading mu0 / (mu0 + mu) (the shaded disc
+	// integrates to the irradiance above the air).
+	Rgb moon_irradiance;
+	Rgb moon_radiance;
+	double moon_angular_radius = 0.0; // rad
 };
 
 struct Available {
@@ -82,6 +94,17 @@ private:
 	std::vector<Rgb> channel_rgb; // linear sRGB of unit radiance in each dataset channel
 	double night_fade(double elevation) const;
 	Rgb sun_disc(const Conditions &c) const;
+	Rgb source_sky(double elevation, double azimuth, const Conditions &c, double x, double y, double z, const double *scale) const;
+	bool moonlit(const Conditions &c) const;
+	double moon_toa_illuminance(const Conditions &c) const;
+	std::vector<double> moon_channel_scale(const Conditions &c) const;
+	std::vector<double> solar_toa; // Sun above the air on the CIE grid
+	double moon_y_per_unit = 0.0; // CIE Y of solar_toa x moon reflectance
+public:
+	// Moonlight on a surface facing the Moon, after the atmosphere (linear sRGB, CIE-weighted).
+	Rgb moon_light(const Conditions &c) const;
+	// Visual illuminance of the Moon above the air (lux) for its phase and distance.
+	double moon_illuminance_above_air(const Conditions &c) const { return moon_toa_illuminance(c); }
 };
 
 // Sun position for a latitude (degrees, + north), day of the year (1 = 1 January, fractional

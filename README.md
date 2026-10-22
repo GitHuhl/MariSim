@@ -32,8 +32,10 @@ in the open-ocean scene, which vessel pack to sail (F5 restarts at sea).
 The sky is physical: the [Prague sky model](https://cgg.mff.cuni.cz/publications/skymodel-2021/)
 (Wilkie et al. 2021), baked from the sun position (time of day, date, latitude), air clarity and
 sea albedo, and it drives the sun light, fog colour and water reflections; the clock follows the
-simulation. F1 > Sky sets time, time speed, date, latitude, air clarity, albedo and exposure, or
-switches back to the fixed panorama. Its 103 MB dataset is fetched by Nix (pinned, not in git)
+simulation. The Sun, the Moon (phase, distance, its light and glitter path on the water) and
+the stars (Yale Bright Star Catalogue) are where they are for the date, time and place; F1 > Sky
+sets local time, time speed, date, year, latitude, longitude ("Now" takes your computer's clock),
+air clarity, albedo and exposure, or switches back to the fixed panorama. Its 103 MB dataset is fetched by Nix (pinned, not in git)
 the first time you enter `nix-shell`; outside it, put `PragueSkyModelGround.dat` in
 `~/.local/share/marisim/sky/`.
 

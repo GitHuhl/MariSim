@@ -61,8 +61,8 @@ let
       $CXX $flags src/ocean/*.cpp tests/test_wake_waves.cpp -o test_wake_waves
       # The sky model throws exceptions: it and its wrapper are built with them on.
       $CXX -std=c++17 -O2 -fexceptions -w -c thirdparty/pragueskymodel/PragueSkyModel.cpp -o psm.o
-      $CXX ''${flags/-fno-exceptions/-fexceptions} -c src/sky/sky.cpp -o sky.o
-      $CXX $flags tests/test_sky.cpp sky.o psm.o -lpthread -o test_sky
+      for f in src/sky/*.cpp; do $CXX ''${flags/-fno-exceptions/-fexceptions} -c "$f" -o "$(basename "$f" .cpp).o"; done
+      $CXX $flags tests/test_sky.cpp sky.o astro.o stars.o psm.o -lpthread -o test_sky
       ./test_ocean | tee test_ocean.log
       ./test_physics | tee test_physics.log
       ./test_wake_waves | tee test_wake_waves.log

@@ -31,6 +31,9 @@ func _ready() -> void:
 
 	harbour = HarbourData.load_file(HARBOUR, ORIGIN[0], ORIGIN[2])
 	for e in harbour.errors: push_error(e)
+	# The sky (Sun, Moon, stars) over the harbour's own coordinates.
+	sky.set_latitude(harbour._lat0)
+	sky.set_longitude(harbour._lon0)
 	sim.set_obstacles(harbour.obstacles)
 	add_child(view)
 	view.build(harbour.obstacles)

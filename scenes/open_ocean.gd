@@ -10,11 +10,16 @@ extends ShipScene
 
 const DEFAULT_PACK := "res://vessels/marisim.demo_coaster"
 const ORIGIN := [1834567.0, 0.0, -3456789.0] # somewhere offshore; the floating origin keeps it precise
+## Where the sky is computed for (Sun, Moon, stars); change in F1 > Sky.
+const LATITUDE := 50.0
+const LONGITUDE := -20.0
 
 @export var vessel := "" ## pack folder; empty: the last one chosen in the panel, else the demo coaster
 
 func _ready() -> void:
 	_begin_world(ORIGIN)
+	sky.set_latitude(LATITUDE)
+	sky.set_longitude(LONGITUDE)
 	weather.set_preset(Weather.MODERATE)
 	apply_weather()
 

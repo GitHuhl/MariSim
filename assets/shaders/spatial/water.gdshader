@@ -256,7 +256,10 @@ void light() {
 	float view_mask = smith_masking_shadowing(surface_roughness, dot_nl);
 	float microfacet_distribution = ggx_distribution(dot(NORMAL, halfway), surface_roughness);
 	float geometric_attenuation = 1.0 / (1.0 + light_mask + view_mask);
-	SPECULAR_LIGHT += fresnel * microfacet_distribution * geometric_attenuation / (4.0 * dot_nv + 0.1) * ATTENUATION;
+	// Scaled by the light's colour and intensity (upstream left LIGHT_COLOR out, so every light
+	// glinted like a white sun of energy 1; LIGHT_COLOR is colour x energy x pi): sun glitter in
+	// the sun's colour, the Moon's glitter path at moonlight's strength.
+	SPECULAR_LIGHT += fresnel * microfacet_distribution * geometric_attenuation / (4.0 * dot_nv + 0.1) * ATTENUATION * LIGHT_COLOR / PI;
 
 	// --- DIFFUSE ---
 	const vec3 sss_modifier = vec3(0.9,1.15,0.85); // Subsurface scattering produces a 'greener' color.

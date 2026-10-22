@@ -64,6 +64,7 @@ func _begin_ship(obstacles : WakeObstacles = null, vessel_paths := PackedStringA
 	aa = SettingsPanel.load_aa()
 	GraphicsQuality.apply(_environment(), get_viewport(), graphics, aa)
 	GraphicsQuality.apply_shadows(main.get_node("Sun"), graphics)
+	GraphicsQuality.apply_shadows(sky.moon_light, graphics)
 	GraphicsQuality.exclude_from_gi(water) # follows the camera, displaced in the shader
 	GraphicsQuality.dynamic_gi(ship)
 	# The ship views drive the camera; the scene's free-fly camera script stays out of it.
@@ -88,7 +89,8 @@ func _begin_ship(obstacles : WakeObstacles = null, vessel_paths := PackedStringA
 	settings.lighting_changed.connect(func(level):
 		graphics = level
 		GraphicsQuality.apply(_environment(), get_viewport(), graphics, aa)
-		GraphicsQuality.apply_shadows(main.get_node("Sun"), graphics))
+		GraphicsQuality.apply_shadows(main.get_node("Sun"), graphics)
+		GraphicsQuality.apply_shadows(sky.moon_light, graphics))
 	settings.aa_changed.connect(func(a):
 		aa = a
 		GraphicsQuality.apply_aa(get_viewport(), graphics, aa))
@@ -154,7 +156,7 @@ func _hud() -> void:
 		"speed": st.get("surge", (st.velocity as Vector3).dot(fwd)), # through the water / over ground
 		"heading_deg": rad_to_deg(atan2(fwd.x, -fwd.z)),
 		"view": ["1 ORBIT", "2 HELM", "3 ON FOOT"][cams.mode],
-		"time": sky.current_time() if sky.available and sky.enabled else -1.0,
+		"time": sky.clock_text() if sky.available and sky.enabled else "",
 		"graphics": "%s / %s" % [GraphicsQuality.name_of(graphics), GraphicsQuality.AA_NAMES[aa]],
 	})
 
@@ -166,6 +168,7 @@ func _unhandled_input(event : InputEvent) -> void:
 		graphics = ((graphics + 1) % GraphicsQuality.Level.size()) as GraphicsQuality.Level
 		GraphicsQuality.apply(_environment(), get_viewport(), graphics, aa)
 		GraphicsQuality.apply_shadows(main.get_node("Sun"), graphics)
+		GraphicsQuality.apply_shadows(sky.moon_light, graphics)
 		settings.set_lighting(graphics)
 		return
 	if cams.mode == ShipCameras.Mode.WALK: return # WASD and Space walk

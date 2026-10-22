@@ -1,7 +1,9 @@
 // Sky (native/src/sky): sun position against closed forms; with the Prague sky model dataset
 // (path in argv[1] or MARISIM_SKY_DATASET), physical sanity of the baked sky: noon illuminance,
 // blue zenith, red low sun, symmetry about the sun's azimuth, night, bit-identical bakes.
+#include "sky/astro.h"
 #include "sky/sky.h"
+#include "sky/stars.h"
 
 #include <algorithm>
 #include <chrono>
@@ -25,6 +27,59 @@ void check(bool ok, const char *what, double value = 0.0, double limit = 0.0) {
 }
 
 constexpr double DEG = M_PI / 180.0;
+
+void test_astro() {
+	check(std::fabs(julian_day(1957, 10, 4.81) - 2436116.31) < 1e-6, "Julian day (Meeus 7.a)", julian_day(1957, 10, 4.81), 2436116.31);
+	check(std::fabs(gmst(2446895.5) / DEG - 197.693195) < 1e-5, "sidereal time (Meeus 12.a)", gmst(2446895.5) / DEG, 197.693195);
+	const Equatorial sun = sun_equatorial(2448908.5);
+	check(std::fabs(sun.ra / DEG - 198.38083) < 0.01 && std::fabs(sun.dec / DEG + 7.78507) < 0.01, "Sun RA/Dec (Meeus 25.a)", sun.ra / DEG, 198.38083);
+	double lon, lat, dist;
+	moon_ecliptic(2448724.5, lon, lat, dist);
+	check(std::fabs(lon / DEG - 133.167265) < 0.02, "Moon longitude (Meeus 47.a)", lon / DEG, 133.167265);
+	check(std::fabs(lat / DEG + 3.229126) < 0.02, "Moon latitude (Meeus 47.a)", lat / DEG, -3.229126);
+	check(std::fabs(dist - 368409.7) < 50.0, "Moon distance (Meeus 47.a)", dist, 368409.7);
+	const Equatorial moon = moon_equatorial(2448724.5);
+	check(std::fabs(moon.ra / DEG - 134.688470) < 0.02 && std::fabs(moon.dec / DEG - 13.768368) < 0.02, "Moon RA/Dec (Meeus 47.a)", moon.ra / DEG, 134.688470);
+
+	// 2025 lunations (UT): full 13 Jan 22:27, new 29 Jan 12:36, first quarter 6 Jan 23:56.
+	const double lat50 = 50.0 * DEG;
+	SkyState full = sky_state(julian_day(2025, 1, 13.0 + (22.0 + 27.0 / 60.0) / 24.0), lat50, 0.0);
+	check(full.moon_phase_angle / DEG < 6.0, "full moon: phase angle < 6 deg", full.moon_phase_angle / DEG, 6.0);
+	SkyState fresh = sky_state(julian_day(2025, 1, 29.0 + (12.0 + 36.0 / 60.0) / 24.0), lat50, 0.0);
+	check(fresh.moon_illuminated < 0.01, "new moon: < 1 % lit", fresh.moon_illuminated, 0.01);
+	SkyState quarter = sky_state(julian_day(2025, 1, 6.0 + (23.0 + 56.0 / 60.0) / 24.0), lat50, 0.0);
+	check(std::fabs(quarter.moon_illuminated - 0.5) < 0.03, "first quarter: half lit", quarter.moon_illuminated, 0.5);
+	check(full.moon_distance > 350000.0 && full.moon_distance < 410000.0, "Moon distance in range", full.moon_distance);
+	// Full moon near midnight in January at 50 N: high in the south.
+	SkyState midnight = sky_state(julian_day(2025, 1, 14.0), lat50, 0.0);
+	check(midnight.moon.elevation / DEG > 55.0 && std::fabs(midnight.moon.azimuth / DEG - 180.0) < 25.0, "January full moon at midnight high in the south",
+			midnight.moon.elevation / DEG);
+
+	// Solstice noon (UT, Greenwich) at 50 N: Sun 63.4 deg up, due south within the equation of time.
+	SkyState noon = sky_state(julian_day(2026, 6, 21.5), lat50, 0.0);
+	check(std::fabs(noon.sun.elevation / DEG - 63.44) < 0.15 && std::fabs(noon.sun.azimuth / DEG - 180.0) < 2.0, "solstice noon Sun at 50 N",
+			noon.sun.elevation / DEG, 63.44);
+
+	// Polaris (J2000 RA 37.9546, Dec 89.2641) stands at the latitude, near north, at any hour.
+	for (double h : { 0.0, 6.0, 15.0 }) {
+		SkyState st = sky_state(julian_day(2026, 3, 10.0 + h / 24.0), 35.0 * DEG, -20.0 * DEG);
+		const double ra = 37.9546 * DEG, dec = 89.2641 * DEG;
+		const double v[3] = { std::cos(dec) * std::cos(ra), std::cos(dec) * std::sin(ra), std::sin(dec) };
+		double w[3];
+		for (int r = 0; r < 3; ++r) {
+			w[r] = st.j2000_to_world[r][0] * v[0] + st.j2000_to_world[r][1] * v[1] + st.j2000_to_world[r][2] * v[2];
+		}
+		const double el = std::asin(w[1]) / DEG;
+		check(std::fabs(el - 35.0) < 0.8 && w[2] < 0.0 && std::fabs(w[0]) < 0.03, "Polaris at the latitude, due north", el, 35.0);
+	}
+	// The star rotation is a proper rotation.
+	const auto &m = noon.j2000_to_world;
+	const double det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+			m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+	check(std::fabs(det - 1.0) < 1e-9, "J2000-to-world is a rotation", det, 1.0);
+	// Saemundsson takes the geometric altitude: 29' at 0 (34.5' is the apparent-horizon value).
+	check(std::fabs(refraction(0.0) / DEG * 60.0 - 29.0) < 1.0, "refraction at geometric 0: 29'", refraction(0.0) / DEG * 60.0, 29.0);
+}
 
 void test_sun_position() {
 	double e, a;
@@ -124,6 +179,56 @@ void test_model(const char *path) {
 	const Bake d = sky.bake(dusk, 64);
 	check(d.zenith.luminance() > n.zenith.luminance() && d.zenith.luminance() < s.zenith.luminance(), "dusk between sunset and night");
 
+	// Moonlight: a full Moon 60 degrees up (sun far below), and a first quarter.
+	Conditions moon = noon;
+	moon.sun_elevation = -30.0 * DEG;
+	moon.moon_elevation = 60.0 * DEG;
+	moon.moon_azimuth = 180.0 * DEG;
+	moon.moon_phase_angle = 0.0;
+	const double above = sky.moon_illuminance_above_air(moon);
+	const Rgb ml = sky.moon_light(moon);
+	const double moon_lux = 683.0 * ml.luminance();
+	const Rgb sun_ground = b.sun_irradiance;
+	std::printf("  full moon: %.3f lux above the air, %.3f lux at 60 deg; CCT moon %.0f K, sun at 60 deg %.0f K\n", above, moon_lux, cct(ml),
+			cct(sun_ground));
+	check(above > 0.25 && above < 0.35, "full moon above the air 0.25-0.35 lux", above);
+	check(moon_lux > 0.17 && moon_lux < 0.33, "full moon at 60 deg 0.17-0.33 lux", moon_lux);
+	check(cct(ml) > 3800.0 && cct(ml) < 4700.0, "moonlight CCT ~4100 K (3800-4700)", cct(ml));
+	check(cct(ml) < cct(sun_ground) - 500.0, "moonlight warmer than sunlight", cct(ml), cct(sun_ground));
+	Conditions quarter = moon;
+	quarter.moon_phase_angle = 90.0 * DEG;
+	check(sky.moon_illuminance_above_air(quarter) / above > 0.07 && sky.moon_illuminance_above_air(quarter) / above < 0.11,
+			"quarter moon ~1/11 of full (phase law)", sky.moon_illuminance_above_air(quarter) / above);
+	const Bake mb = sky.bake(moon, 64);
+	const double moonlit_zenith = 683.0 * mb.zenith.luminance();
+	std::printf("  moonlit zenith %.4f cd/m2 (%.2e %.2e %.2e), moon disc radiance scale %.0f\n", moonlit_zenith, mb.zenith.r, mb.zenith.g, mb.zenith.b,
+			683.0 * mb.moon_radiance.luminance());
+	check(moonlit_zenith > 0.005 && moonlit_zenith < 0.2, "full-moon sky 0.005-0.2 cd/m2", moonlit_zenith);
+	check(mb.zenith.b > mb.zenith.r, "moonlit sky is blue");
+	check(std::fabs(mb.moon_angular_radius / DEG - 0.259) < 0.01, "moon disc 0.26 deg radius", mb.moon_angular_radius / DEG, 0.259);
+
+	// Stars: colours and flux conservation of the map.
+	const Rgb hot = blackbody_rgb(20000.0), cool = blackbody_rgb(3000.0), white = blackbody_rgb(6500.0);
+	check(hot.b > hot.r && cool.r > 2.0 * cool.b && std::fabs(white.r - white.b) < 0.15, "blackbody star colours");
+	check(std::fabs(cct(blackbody_rgb(5000.0)) - 5000.0) < 150.0, "CCT of a 5000 K blackbody", cct(blackbody_rgb(5000.0)), 5000.0);
+	std::vector<Star> stars = { { 101.287 * DEG, -16.716 * DEG, -1.46, 9750.0 }, { 37.95 * DEG, 89.26 * DEG, 1.97, 6000.0 },
+		{ 0.001, 0.0, 3.0, 4000.0 } };
+	const int sw = 1024;
+	const std::vector<float> map = star_map(stars, sw);
+	double flux = 0.0, expect = 0.0;
+	for (const Star &st : stars) {
+		expect += star_irradiance(st.vmag);
+	}
+	for (int j = 0; j < sw / 2; ++j) {
+		const double omega = (2.0 * M_PI / sw) * (M_PI / (sw / 2)) * std::sin((j + 0.5) * M_PI / (sw / 2));
+		for (int i = 0; i < sw; ++i) {
+			const float *o = &map[(size_t(j) * sw + i) * 3];
+			flux += Rgb{ o[0], o[1], o[2] }.luminance() * omega;
+		}
+	}
+	check(std::fabs(flux / expect - 1.0) < 0.01, "star map conserves flux (pole, equator wrap)", flux / expect, 1.0);
+	check(std::fabs(683.0 * star_irradiance(-1.46) - 9.8e-6) < 1e-6, "Sirius ~1e-5 lux", 683.0 * star_irradiance(-1.46), 9.8e-6);
+
 	const Bake b2 = sky.bake(noon, 512, 3);
 	check(b2.rgb == b.rgb, "bit-identical bakes (any thread count)");
 	bool finite = true;
@@ -136,6 +241,7 @@ void test_model(const char *path) {
 } // namespace
 
 int main(int argc, char **argv) {
+	test_astro();
 	test_sun_position();
 	const char *path = argc > 1 ? argv[1] : std::getenv("MARISIM_SKY_DATASET");
 	if (path != nullptr && path[0] != '\0') {
