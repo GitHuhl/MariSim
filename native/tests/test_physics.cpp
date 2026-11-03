@@ -1073,6 +1073,100 @@ void test_restricted_water() {
 	check(fb2.x > 0.0 && fb2.x < 0.2 * fb.x, "bank effect fades with distance", fb2.x / fb.x, 0.2);
 }
 
+// Thrusters: bow tunnel thruster, twin screws, azimuth drive.
+void test_thrusters() {
+	auto make = []() {
+		World w;
+		const HullMesh hull = make_ship_hull(ShipHullShape());
+		const double mass = RHO * displaced_volume_at_draft(hull, 3.5);
+		w.add_hull_body(hull, mass, { 0, 4.5, 1.0 }, { 15, 15.6, 4.56 }, { 0, -3.5, 0 }, 0.0);
+		w.estimate_mmg(0, 3.5);
+		w.enable_mmg(0, 3.5);
+		return w;
+	};
+	auto yaw_deg = [](const World &w) {
+		const Mat3 r = w.body(0).rotation();
+		return std::atan2(-r.m[0][2], r.m[2][2]) * 180.0 / M_PI; // bow to starboard +
+	};
+	const double bow_z = make().body(0).bow_point_hull.z;
+	// Bow thruster, 100 kN to starboard, ship at rest: bow swings to starboard, ship moves over.
+	{
+		World w = make();
+		Thruster t;
+		t.position_hull = { 0.0, 2.0, bow_z + 6.0 };
+		t.max_thrust = 1e5;
+		t.command = 1.0;
+		w.body(0).thrusters.push_back(t);
+		const Vec3 start = w.body(0).state.centre_of_mass;
+		for (int i = 0; i < 120 * 60; ++i) {
+			w.step();
+		}
+		const double moved = (w.body(0).state.centre_of_mass - start).x;
+		std::printf("INFO bow thruster 100 kN, 60 s from rest: heading %+.1f deg, moved %.1f m to starboard\n", yaw_deg(w), moved);
+		check(yaw_deg(w) > 3.0 && moved > 0.3, "bow thruster turns the bow to starboard and pushes her over", yaw_deg(w), 3.0);
+	}
+	{
+		Thruster t;
+		t.level = t.command = 1.0;
+		const Vec3 f0 = thruster_force(t, 0.0, { 0, 0, -1 }, { 1, 0, 0 }, 0.0);
+		const Vec3 f2 = thruster_force(t, 0.0, { 0, 0, -1 }, { 1, 0, 0 }, 2.0);
+		check(std::abs(f2.x / f0.x - 0.2) < 1e-9, "tunnel thruster: 1/5 of its thrust at 2 m/s", f2.x / f0.x, 0.2);
+	}
+	// Twin screws, port ahead / starboard astern: she spins to starboard nearly on the spot.
+	{
+		World w = make();
+		Propulsion &p = w.body(0).propulsion;
+		p.shaft_offset = 2.5;
+		p.rpm_port_target = 0.7 * p.max_rpm;
+		p.rpm_stbd_target = -0.7 * p.max_rpm;
+		const Vec3 start = w.body(0).state.centre_of_mass;
+		for (int i = 0; i < 120 * 120; ++i) {
+			w.step();
+		}
+		const double moved = length(w.body(0).state.centre_of_mass - start);
+		std::printf("INFO twin screws split, 120 s: heading %+.1f deg, moved %.1f m\n", yaw_deg(w), moved);
+		check(yaw_deg(w) > 10.0 && moved < 40.0, "twin screws split: turns to starboard nearly on the spot", yaw_deg(w), 10.0);
+	}
+	// Azimuth drive at the stern instead of propeller and rudder.
+	{
+		World w = make();
+		// The hull's own forces stay (MMG on, main engine stopped): only the drive is new.
+		w.body(0).propulsion.rpm_target = 0.0;
+		Thruster t;
+		t.type = Thruster::AZIMUTH;
+		t.position_hull = { 0.0, 1.0, bow_z + 58.0 };
+		t.max_thrust = 1.5e5;
+		t.command = 1.0;
+		w.body(0).thrusters.push_back(t);
+		for (int i = 0; i < 120 * 90; ++i) {
+			w.step();
+		}
+		const double speed = length(w.body(0).state.velocity);
+		const double straight = yaw_deg(w);
+		w.body(0).thrusters[0].angle_target = 30.0 * M_PI / 180.0;
+		for (int i = 0; i < 120 * 60; ++i) {
+			w.step();
+		}
+		std::printf("INFO azimuth drive: %.2f m/s ahead after 90 s, heading %+.1f deg; pod 30 deg to starboard, 60 s: %+.1f deg\n", speed, straight,
+				yaw_deg(w));
+		check(speed > 1.5 && std::abs(straight) < 1.0, "azimuth drive propels her straight ahead", speed, 1.5);
+		check(yaw_deg(w) < straight - 10.0, "pod thrust to starboard swings the bow to port", yaw_deg(w), straight - 10.0);
+	}
+	World a = make(), b = make();
+	for (World *w : { &a, &b }) {
+		Thruster t;
+		t.position_hull = { 0.0, 2.0, bow_z + 6.0 };
+		t.command = -0.6;
+		w->body(0).thrusters.push_back(t);
+		w->body(0).propulsion.shaft_offset = 2.5;
+		w->body(0).propulsion.rpm_port_target = 50.0;
+		for (int i = 0; i < 1200; ++i) {
+			w->step();
+		}
+	}
+	check(same_state(a.body(0).state, b.body(0).state), "thrusters: bit-identical between runs");
+}
+
 // Harbour work (step 9): mooring lines, tugs, quay and seabed contact.
 void test_harbour() {
 	auto ship = [](double depth_m) {
@@ -1206,6 +1300,7 @@ int main() {
 	test_far_waves();
 	test_mmg_in_world();
 	test_restricted_water();
+	test_thrusters();
 	test_harbour();
 	std::printf("%s (%d failure%s)\n", failures ? "FAILED" : "OK", failures, failures == 1 ? "" : "s");
 	return failures ? EXIT_FAILURE : EXIT_SUCCESS;

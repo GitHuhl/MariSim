@@ -110,6 +110,15 @@ public:
 	// Engine order -1 (full astern) .. 1 (full ahead) and helm -1 (hard to port) .. 1 (hard to
 	// starboard); the engine and steering gear follow at their rates.
 	void set_body_controls(int id, double throttle, double helm);
+	// Twin screws (enable_body_propulsion settings "shaft_offset" > 0): each engine on its own,
+	// -1..1 (set_body_controls sets both).
+	void set_body_engines(int id, double port, double starboard);
+	// Thrusters (physics/thrusters.h). settings: type ("tunnel" or "azimuth"), position
+	// (Vector3, vessel frame), max_thrust (N), rate (fraction/s), turn_rate_deg. Returns its index.
+	int add_body_thruster(int id, const godot::Dictionary &settings);
+	// command -1..1 (tunnel: + pushes to starboard; azimuth: + ahead along the pod), angle in
+	// degrees (azimuth: 0 ahead, + thrust toward starboard).
+	void set_body_thruster(int id, int thruster, double command, double angle_deg);
 	// Harbour work (step 9). Mooring lines from a hull-frame fairlead to a world bollard
 	// (x, y, z doubles); returns the line index. settings: stiffness, damping, breaking_load,
 	// winch_rate. rest_length < 0: the current distance (made fast as it lies).

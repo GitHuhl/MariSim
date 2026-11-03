@@ -12,6 +12,16 @@ void mmg_added_mass(const MmgCoefficients &c, double length, double draft, doubl
 	jz = c.Jz * q * length * length;
 }
 
+double shaft_thrust(const MmgCoefficients &c, double u, double rpm, double length, double rho) {
+	const double n = rpm / 60.0, D = c.prop_diameter * length;
+	if (std::abs(n) < 1e-6) {
+		return 0.0;
+	}
+	const double j = std::abs(u * (1.0 - c.wP0)) / (std::abs(n) * D);
+	const double kt = std::max(0.0, c.k0 + c.k1 * j + c.k2 * j * j);
+	return (n > 0.0 ? 1.0 : -0.7) * rho * n * n * D * D * D * D * kt;
+}
+
 MmgOutput mmg_forces(const MmgCoefficients &c, const MmgInput &in) {
 	MmgOutput out;
 	const double L = in.length, d = in.draft, rho = in.rho;

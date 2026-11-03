@@ -14,6 +14,7 @@
 #include "harbour.h"
 #include "hydro.h"
 #include "mmg.h"
+#include "thrusters.h"
 #include "spray.h"
 #include "turbulence_source.h"
 #include "wake.h"
@@ -41,6 +42,11 @@ struct Propulsion {
 	double rudder_rate = 2.32 * M_PI / 180.0; // rad/s (IMO steering gear: 35 to -30 deg in 28 s)
 	double rpm = 0.0, rpm_target = 0.0;
 	double rudder = 0.0, rudder_target = 0.0;
+	// Twin screws (shaft_offset > 0: shafts at +-offset m from the centreline, each with its own
+	// engine): thrust is applied at each shaft, so splitting them turns the ship.
+	double shaft_offset = 0.0;
+	double rpm_port = 0.0, rpm_stbd = 0.0, rpm_port_target = 0.0, rpm_stbd_target = 0.0;
+	double thrust_port = 0.0, thrust_stbd = 0.0; // N, last step
 	double added_surge = 0.0, added_sway = 0.0, added_yaw = 0.0; // kg, kg, kg m^2
 	MmgOutput last; // forces of the last step
 	// Restricted water, last step (shallow.h): depth under the ship (m; 1e4 = open sea), mean
@@ -64,6 +70,7 @@ struct HullBody {
 
 	WakeTrail wake;
 	Propulsion propulsion;
+	std::vector<Thruster> thrusters; // tunnel thrusters, azimuth drives (thrusters.h)
 	TurbulenceSourceSettings turbulence;
 	// Ship-wave source low-pass: sigma = this x the hull's deepest immersion (see
 	// ocean::smooth_patch); 0 = the raw pressure patch.

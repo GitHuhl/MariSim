@@ -236,7 +236,13 @@ void World::step() {
 		Vec3 torque = b.last.torque + cross(r_ext, f_ext);
 		if (b.propulsion.enabled) {
 			Propulsion &p = b.propulsion;
-			p.rpm += std::clamp(p.rpm_target - p.rpm, -p.rpm_rate * dt, p.rpm_rate * dt);
+			if (p.shaft_offset > 0.0) {
+				p.rpm_port += std::clamp(p.rpm_port_target - p.rpm_port, -p.rpm_rate * dt, p.rpm_rate * dt);
+				p.rpm_stbd += std::clamp(p.rpm_stbd_target - p.rpm_stbd, -p.rpm_rate * dt, p.rpm_rate * dt);
+				p.rpm = 0.5 * (p.rpm_port + p.rpm_stbd); // hull and rudder see the mean slipstream
+			} else {
+				p.rpm += std::clamp(p.rpm_target - p.rpm, -p.rpm_rate * dt, p.rpm_rate * dt);
+			}
 			p.rudder += std::clamp(p.rudder_target - p.rudder, -p.rudder_rate * dt, p.rudder_rate * dt);
 			Vec3 fwd, stbd;
 			horizontal_axes(k.rotation, fwd, stbd);
@@ -280,6 +286,21 @@ void World::step() {
 			const Vec3 f_mmg = fwd * p.last.X + stbd * p.last.Y;
 			force += f_mmg;
 			torque += cross(mid - k.centre_of_mass, f_mmg) + Vec3{ 0.0, -p.last.N, 0.0 };
+			if (p.shaft_offset > 0.0) {
+				// Twin screws: replace the mean propeller's thrust by each shaft's, at the shaft.
+				const double tp = cs.tP;
+				force -= fwd * ((1.0 - tp) * p.last.thrust);
+				torque -= cross(mid - k.centre_of_mass, fwd * ((1.0 - tp) * p.last.thrust));
+				p.thrust_port = shaft_thrust(cs, in.u, p.rpm_port, b.hull_length, in.rho);
+				p.thrust_stbd = shaft_thrust(cs, in.u, p.rpm_stbd, b.hull_length, in.rho);
+				for (int side = -1; side <= 1; side += 2) {
+					const Vec3 f = fwd * ((1.0 - tp) * (side < 0 ? p.thrust_port : p.thrust_stbd));
+					const Vec3 at = mid + stbd * (side * p.shaft_offset);
+					force += f;
+					torque += cross(at - k.centre_of_mass, f);
+				}
+				p.last.thrust = p.thrust_port + p.thrust_stbd;
+			}
 
 			// Squat: the hull is drawn down by the pressure drop under it (ICORELS mean
 			// sinkage, as a force the hydrostatics balance at that sinkage), trimming by the
@@ -311,6 +332,17 @@ void World::step() {
 				force += fb;
 				torque += cross(mid - k.centre_of_mass, fb) + Vec3{ 0.0, -nb, 0.0 };
 				p.bank_force = dot(fb, stbd);
+			}
+		}
+		if (!b.thrusters.empty()) {
+			Vec3 fwd, stbd;
+			horizontal_axes(k.rotation, fwd, stbd);
+			const double u = dot(k.velocity, fwd);
+			for (Thruster &t : b.thrusters) {
+				const Vec3 f = thruster_force(t, dt, fwd, stbd, u);
+				const Vec3 at = k.hull_origin + k.rotation * t.position_hull;
+				force += f;
+				torque += cross(at - k.centre_of_mass, f);
 			}
 		}
 		harbour_forces(int(&b - bodies.data()), k, force, torque);

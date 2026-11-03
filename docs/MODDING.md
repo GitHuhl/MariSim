@@ -138,6 +138,22 @@ diameter=2.4
 max_rpm=900
 max_power=2400000
 
+; Twin screws: two propeller sections off the centreline (each its own engine in the game):
+; [propulsion.port]      type="propeller"  position=Vector3(-2.5, 1.2, 14.5) ...
+; [propulsion.starboard] type="propeller"  position=Vector3( 2.5, 1.2, 14.5) ...
+
+[propulsion.bow]                       ; bow (or stern) tunnel thruster
+type="tunnel"
+position=Vector3(0, 1.5, -12.0)        ; m, vessel frame
+max_thrust=30                          ; kN; loses effect with way on (1/2 at 1 m/s)
+; rate=0.25                            ; fraction of full thrust per s
+
+; [propulsion.pod]                     ; azimuth drive (pod, Z-drive); with no propeller
+; type="azimuth"                       ; section the helm turns the pods, the throttle drives them
+; position=Vector3(0, 1.0, 15.0)
+; max_thrust=150                       ; kN
+; turn_rate=10                         ; deg/s
+
 [rudder.main]
 position=Vector3(0, 1.0, 15.6)
 area=4.2

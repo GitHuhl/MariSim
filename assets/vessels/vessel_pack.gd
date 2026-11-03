@@ -295,17 +295,59 @@ func spawn(sim : SimWorld, position : PackedFloat64Array, yaw : float) -> int:
 		sim.set_body_effects(body, effects)
 	if body >= 0 and has_propulsion():
 		sim.enable_body_propulsion(body, propulsion_settings())
+		for t in thruster_settings():
+			sim.add_body_thruster(body, t)
 	return body
 
 ## True when dynamics.cfg describes a propeller ([propulsion.*]): the vessel then manoeuvres
 ## with the MMG model (engine and helm via SimWorld.set_body_controls).
 func has_propulsion() -> bool:
-	return _first_section("propulsion") != ""
+	return not _propellers().is_empty() or not thruster_settings().is_empty()
+
+## [propulsion.*] sections of type "propeller" (the default).
+func _propellers() -> PackedStringArray:
+	var out : PackedStringArray = []
+	for section in dynamics_cfg.get_sections():
+		if (section == "propulsion" or section.begins_with("propulsion.")) and \
+				String(dynamics_cfg.get_value(section, "type", "propeller")) == "propeller":
+			out.append(section)
+	return out
+
+## True with two propellers off the centreline (twin screws).
+func is_twin_screw() -> bool:
+	return _shaft_offset() > 0.0
+
+func _shaft_offset() -> float:
+	var props := _propellers()
+	if props.size() < 2: return 0.0
+	var a : Vector3 = dynamics_cfg.get_value(props[0], "position", Vector3.ZERO)
+	var b : Vector3 = dynamics_cfg.get_value(props[1], "position", Vector3.ZERO)
+	return 0.5 * absf(a.x - b.x)
+
+## SimWorld.add_body_thruster() settings for each [propulsion.*] of type "tunnel" (bow/stern
+## thruster) or "azimuth" (pod, Z-drive): position (vessel frame), max_thrust in kN, rate,
+## turn_rate (deg/s).
+func thruster_settings() -> Array:
+	var out := []
+	for section in dynamics_cfg.get_sections():
+		if not (section == "propulsion" or section.begins_with("propulsion.")): continue
+		var type := String(dynamics_cfg.get_value(section, "type", "propeller"))
+		if type != "tunnel" and type != "azimuth": continue
+		var t := { "type": type, "name": section.trim_prefix("propulsion.") }
+		t.position = dynamics_cfg.get_value(section, "position", Vector3.ZERO)
+		t.max_thrust = float(dynamics_cfg.get_value(section, "max_thrust", 30.0)) * 1000.0
+		if dynamics_cfg.has_section_key(section, "rate"): t.rate = float(dynamics_cfg.get_value(section, "rate"))
+		if dynamics_cfg.has_section_key(section, "turn_rate"): t.turn_rate_deg = float(dynamics_cfg.get_value(section, "turn_rate"))
+		out.append(t)
+	return out
 
 ## SimWorld.enable_body_propulsion() settings from [propulsion.*], [rudder.*], [manoeuvring].
 func propulsion_settings() -> Dictionary:
 	var s := {draft = loading.draft}
-	var prop := _first_section("propulsion")
+	var props := _propellers()
+	var prop : String = props[0] if not props.is_empty() else ""
+	if is_twin_screw(): s.shaft_offset = _shaft_offset()
+	if prop == "": s.no_main_screw = true # thrusters only (pods): the hull's forces, no main screw
 	if prop != "":
 		if dynamics_cfg.has_section_key(prop, "diameter"): s.prop_diameter = float(dynamics_cfg.get_value(prop, "diameter"))
 		if dynamics_cfg.has_section_key(prop, "max_rpm"): s.max_rpm = float(dynamics_cfg.get_value(prop, "max_rpm"))
@@ -417,6 +459,14 @@ func report() -> String:
 					loading.draft, loading.mass / 1000.0, loading.centre_of_gravity.y, loading.gm, loading.roll_period])
 		if not estimated.is_empty():
 			lines.append("  estimated:     %s (write dynamics.cfg to set them)" % ", ".join(estimated))
+	if not hull.is_empty():
+		var kinds : PackedStringArray = []
+		var props := _propellers()
+		if props.size() == 1: kinds.append("single screw")
+		elif is_twin_screw(): kinds.append("twin screws, shafts %.1f m off the centreline" % _shaft_offset())
+		for t in thruster_settings():
+			kinds.append("%s %s %.0f kN" % [t.name, "thruster" if t.type == "tunnel" else "pod", t.max_thrust / 1000.0])
+		lines.append("  propulsion:    %s" % (", ".join(kinds) if not kinds.is_empty() else "none (drifts)"))
 	if _visual_template != null:
 		var bridge := viewpoint(BRIDGE_NODE)
 		var spawn := crew_spawn()

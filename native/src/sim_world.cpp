@@ -119,6 +119,9 @@ void SimWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_body_clearance", "id"), &SimWorld::get_body_clearance);
 	ClassDB::bind_method(D_METHOD("enable_body_propulsion", "id", "settings"), &SimWorld::enable_body_propulsion, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("set_body_controls", "id", "throttle", "helm"), &SimWorld::set_body_controls);
+	ClassDB::bind_method(D_METHOD("set_body_engines", "id", "port", "starboard"), &SimWorld::set_body_engines);
+	ClassDB::bind_method(D_METHOD("add_body_thruster", "id", "settings"), &SimWorld::add_body_thruster);
+	ClassDB::bind_method(D_METHOD("set_body_thruster", "id", "thruster", "command", "angle_deg"), &SimWorld::set_body_thruster, DEFVAL(0.0));
 	ClassDB::bind_method(D_METHOD("get_far_wave_buffer", "capacity"), &SimWorld::get_far_wave_buffer);
 	ClassDB::bind_method(D_METHOD("get_far_wave_count"), &SimWorld::get_far_wave_count);
 	ClassDB::bind_method(D_METHOD("get_far_wave_height", "x", "z"), &SimWorld::get_far_wave_height);
@@ -284,7 +287,21 @@ Dictionary SimWorld::get_body_state(int id) const {
 		d["depth"] = p.depth; // m under the ship (1e4: open sea)
 		d["squat"] = p.squat; // m, mean
 		d["bank_force"] = p.bank_force; // N, + toward starboard
+		if (p.shaft_offset > 0.0) {
+			d["rpm_port"] = p.rpm_port;
+			d["rpm_starboard"] = p.rpm_stbd;
+		}
 	}
+	Array thrusters;
+	for (const ph::Thruster &t : b.thrusters) {
+		Dictionary td;
+		td["type"] = t.type == ph::Thruster::AZIMUTH ? "azimuth" : "tunnel";
+		td["level"] = t.level; // -1..1
+		td["force"] = t.force; // N
+		td["angle_deg"] = t.angle * 180.0 / M_PI;
+		thrusters.push_back(td);
+	}
+	d["thrusters"] = thrusters;
 	return d;
 }
 
@@ -646,6 +663,42 @@ void SimWorld::enable_body_propulsion(int id, const Dictionary &s) {
 	p.rpm_rate = double(s.get("rpm_rate", p.rpm_rate));
 	p.max_rudder = double(s.get("max_rudder_deg", p.max_rudder * 180.0 / M_PI)) * M_PI / 180.0;
 	p.rudder_rate = double(s.get("rudder_rate_deg", p.rudder_rate * 180.0 / M_PI)) * M_PI / 180.0;
+	p.shaft_offset = double(s.get("shaft_offset", 0.0));
+	if (bool(s.get("no_main_screw", false))) {
+		p.max_rpm = 0.0; // pods or thrusters only: the hull's forces, no main propeller
+	}
+}
+
+void SimWorld::set_body_engines(int id, double port, double starboard) {
+	ERR_FAIL_INDEX(id, world.body_count());
+	ph::Propulsion &p = world.body(id).propulsion;
+	ERR_FAIL_COND_MSG(!p.enabled, "SimWorld: enable_body_propulsion() first.");
+	p.rpm_port_target = std::clamp(port, -1.0, 1.0) * p.max_rpm;
+	p.rpm_stbd_target = std::clamp(starboard, -1.0, 1.0) * p.max_rpm;
+	p.rpm_target = 0.5 * (p.rpm_port_target + p.rpm_stbd_target);
+}
+
+int SimWorld::add_body_thruster(int id, const Dictionary &s) {
+	ERR_FAIL_INDEX_V(id, world.body_count(), -1);
+	ph::Thruster t;
+	const String type = s.get("type", "tunnel");
+	ERR_FAIL_COND_V_MSG(type != "tunnel" && type != "azimuth", -1, "SimWorld: thruster type must be \"tunnel\" or \"azimuth\".");
+	t.type = type == "azimuth" ? ph::Thruster::AZIMUTH : ph::Thruster::TUNNEL;
+	const Vector3 pos = s.get("position", Vector3());
+	t.position_hull = { pos.x, pos.y, pos.z };
+	t.max_thrust = double(s.get("max_thrust", t.max_thrust));
+	t.rate = double(s.get("rate", t.rate));
+	t.turn_rate = double(s.get("turn_rate_deg", t.turn_rate * 180.0 / M_PI)) * M_PI / 180.0;
+	world.body(id).thrusters.push_back(t);
+	return int(world.body(id).thrusters.size()) - 1;
+}
+
+void SimWorld::set_body_thruster(int id, int thruster, double command, double angle_deg) {
+	ERR_FAIL_INDEX(id, world.body_count());
+	auto &list = world.body(id).thrusters;
+	ERR_FAIL_INDEX(thruster, int(list.size()));
+	list[thruster].command = std::clamp(command, -1.0, 1.0);
+	list[thruster].angle_target = angle_deg * M_PI / 180.0;
 }
 
 void SimWorld::set_body_controls(int id, double throttle, double helm) {
@@ -653,6 +706,7 @@ void SimWorld::set_body_controls(int id, double throttle, double helm) {
 	ph::Propulsion &p = world.body(id).propulsion;
 	ERR_FAIL_COND_MSG(!p.enabled, "SimWorld: enable_body_propulsion() first.");
 	p.rpm_target = std::clamp(throttle, -1.0, 1.0) * p.max_rpm;
+	p.rpm_port_target = p.rpm_stbd_target = p.rpm_target;
 	p.rudder_target = std::clamp(helm, -1.0, 1.0) * p.max_rudder;
 }
 
