@@ -1073,6 +1073,67 @@ void test_restricted_water() {
 	check(fb2.x > 0.0 && fb2.x < 0.2 * fb.x, "bank effect fades with distance", fb2.x / fb.x, 0.2);
 }
 
+// Added mass in heave and roll; wind on the windage; mean wave drift.
+void test_added_mass_and_weather() {
+	// Free decay on the hydrostatics box: added mass (MMG bodies) lengthens heave by sqrt(2)
+	// (a33 = m) and roll by sqrt(1.2).
+	auto period = [](bool mmg, double heel, bool roll) {
+		World w = box_world(2.0, roll ? T : T + 0.1, heel, no_damping());
+		if (mmg) {
+			w.enable_mmg(0, T);
+		}
+		std::vector<double> s;
+		for (int i = 0; i < 120 * 60; ++i) {
+			w.step();
+			s.push_back(roll ? heel_deg(w.body(0)) : w.body(0).state.centre_of_mass.y);
+		}
+		return measure_period(s, w.fixed_dt());
+	};
+	const double h0 = period(false, 0.0, false), h1 = period(true, 0.0, false);
+	const double r0 = period(false, 5.0, true), r1 = period(true, 5.0, true);
+	std::printf("INFO added mass: heave period %.2f -> %.2f s (x%.3f), roll %.2f -> %.2f s (x%.3f)\n", h0, h1, h1 / h0, r0, r1, r1 / r0);
+	check(std::abs(h1 / h0 - std::sqrt(2.0)) < 0.05, "heave added mass = m: period x sqrt(2)", h1 / h0, std::sqrt(2.0));
+	check(std::abs(r1 / r0 - std::sqrt(1.2)) < 0.03, "roll added inertia 0.2: period x sqrt(1.2)", r1 / r0, std::sqrt(1.2));
+
+	// Wind 15 m/s from port (blowing toward +x), coaster at rest.
+	auto ship = []() {
+		World w;
+		const HullMesh hull = make_ship_hull(ShipHullShape());
+		const double mass = RHO * displaced_volume_at_draft(hull, 3.5);
+		w.add_hull_body(hull, mass, { 0, 4.5, 1.0 }, { 15, 15.6, 4.56 }, { 0, -3.5, 0 }, 0.0);
+		w.estimate_mmg(0, 3.5);
+		w.enable_mmg(0, 3.5);
+		return w;
+	};
+	World w = ship();
+	w.wind = { 15.0, 0.0, 0.0 };
+	const Vec3 start = w.body(0).state.centre_of_mass;
+	double heel = 0.0;
+	for (int i = 0; i < 120 * 120; ++i) {
+		w.step();
+		if (i == 120 * 20) {
+			heel = heel_deg(w.body(0));
+		}
+	}
+	const Mat3 r = w.body(0).rotation();
+	const double yaw = std::atan2(-r.m[0][2], r.m[2][2]) * 180.0 / M_PI;
+	const double drift = (w.body(0).state.centre_of_mass - start).x;
+	const double expect = 0.5 * 1.225 * 0.9 * w.body(0).wind_lateral_area * 15.0 * 15.0;
+	std::printf("INFO wind 15 m/s abeam from port: windage %.0f m^2 (est. %.0f kN), after 120 s drifted %.1f m to lee, heel %+.1f deg at 20 s, heading %+.1f deg\n",
+			w.body(0).wind_lateral_area, expect / 1e3, drift, heel, yaw);
+	check(drift > 5.0, "wind abeam: she drifts to leeward", drift, 5.0);
+	check(heel < -0.1, "wind abeam: she heels to leeward (starboard down: heel_deg < 0)", heel, -0.1);
+	check(yaw < -2.0, "superstructure aft: the bow comes up into the wind (to port)", yaw, -2.0);
+
+	// Mean wave drift: Hs 3 m, waves travelling toward +x (beam on).
+	World d = ship();
+	d.wave_hs = 3.0;
+	d.wave_direction = { 1.0, 0.0, 0.0 };
+	d.step();
+	const double f = RHO * G * 9.0 / 16.0 * 0.1 * d.body(0).hull_length;
+	check(std::abs(d.body(0).drift_force.x / f - 1.0) < 0.02, "beam-sea drift force (1/16) rho g Hs^2 R^2 L", d.body(0).drift_force.x, f);
+}
+
 // Thrusters: bow tunnel thruster, twin screws, azimuth drive.
 void test_thrusters() {
 	auto make = []() {
@@ -1301,6 +1362,7 @@ int main() {
 	test_mmg_in_world();
 	test_restricted_water();
 	test_thrusters();
+	test_added_mass_and_weather();
 	test_harbour();
 	std::printf("%s (%d failure%s)\n", failures ? "FAILED" : "OK", failures, failures == 1 ? "" : "s");
 	return failures ? EXIT_FAILURE : EXIT_SUCCESS;

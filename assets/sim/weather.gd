@@ -91,6 +91,12 @@ func apply(water : Node, sim : SimWorld, env : Environment = null) -> void:
 		sim.clear_ocean_cascades()
 		for p in water.parameters:
 			sim.add_ocean_cascade(p, water.map_size)
+	if sim != null:
+		# What the ships feel: the wind on their windage, and the mean drift of the sea
+		# (waves run downwind), from the significant wave height just built.
+		sim.set_wind(wind_speed, wind_from)
+		var o := sim.get_origin()
+		sim.set_wave_drift(measure_hs(sim, o[0], o[2]), fposmod(wind_from + 180.0, 360.0))
 	if env != null:
 		env.fog_depth_end = visibility
 		env.fog_depth_begin = minf(_fog_begin, 0.125 * visibility)

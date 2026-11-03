@@ -120,6 +120,9 @@ void SimWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("enable_body_propulsion", "id", "settings"), &SimWorld::enable_body_propulsion, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("set_body_controls", "id", "throttle", "helm"), &SimWorld::set_body_controls);
 	ClassDB::bind_method(D_METHOD("set_body_engines", "id", "port", "starboard"), &SimWorld::set_body_engines);
+	ClassDB::bind_method(D_METHOD("set_wind", "speed", "from_deg"), &SimWorld::set_wind);
+	ClassDB::bind_method(D_METHOD("set_wave_drift", "significant_height", "toward_deg"), &SimWorld::set_wave_drift);
+	ClassDB::bind_method(D_METHOD("set_body_windage", "id", "lateral_area", "frontal_area", "centre"), &SimWorld::set_body_windage);
 	ClassDB::bind_method(D_METHOD("add_body_thruster", "id", "settings"), &SimWorld::add_body_thruster);
 	ClassDB::bind_method(D_METHOD("set_body_thruster", "id", "thruster", "command", "angle_deg"), &SimWorld::set_body_thruster, DEFVAL(0.0));
 	ClassDB::bind_method(D_METHOD("get_far_wave_buffer", "capacity"), &SimWorld::get_far_wave_buffer);
@@ -302,6 +305,8 @@ Dictionary SimWorld::get_body_state(int id) const {
 		thrusters.push_back(td);
 	}
 	d["thrusters"] = thrusters;
+	d["wind_force"] = Vector3(b.wind_force.x, b.wind_force.y, b.wind_force.z); // N, world
+	d["drift_force"] = Vector3(b.drift_force.x, b.drift_force.y, b.drift_force.z);
 	return d;
 }
 
@@ -676,6 +681,26 @@ void SimWorld::set_body_engines(int id, double port, double starboard) {
 	p.rpm_port_target = std::clamp(port, -1.0, 1.0) * p.max_rpm;
 	p.rpm_stbd_target = std::clamp(starboard, -1.0, 1.0) * p.max_rpm;
 	p.rpm_target = 0.5 * (p.rpm_port_target + p.rpm_stbd_target);
+}
+
+void SimWorld::set_wind(double speed, double from_deg) {
+	// Blowing toward from + 180: compass bearing b points (sin b, 0, -cos b) in x east, z south.
+	const double b = (from_deg + 180.0) * M_PI / 180.0;
+	world.wind = { speed * std::sin(b), 0.0, -speed * std::cos(b) };
+}
+
+void SimWorld::set_wave_drift(double hs, double toward_deg) {
+	const double b = toward_deg * M_PI / 180.0;
+	world.wave_hs = std::max(0.0, hs);
+	world.wave_direction = { std::sin(b), 0.0, -std::cos(b) };
+}
+
+void SimWorld::set_body_windage(int id, double lateral, double frontal, const Vector3 &centre) {
+	ERR_FAIL_INDEX(id, world.body_count());
+	ph::HullBody &b = world.body(id);
+	b.wind_lateral_area = std::max(0.0, lateral);
+	b.wind_frontal_area = std::max(0.0, frontal);
+	b.wind_centre_hull = { centre.x, centre.y, centre.z };
 }
 
 int SimWorld::add_body_thruster(int id, const Dictionary &s) {

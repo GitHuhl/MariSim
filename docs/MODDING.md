@@ -159,6 +159,11 @@ position=Vector3(0, 1.0, 15.6)
 area=4.2
 max_angle=35
 
+[wind]                                 ; windage; measured from the model above the waterline
+; lateral_area=271                     ; m^2 side-on
+; frontal_area=95                      ; m^2 head-on
+; centre=Vector3(0, 6.3, 4.7)          ; centre of the side area, vessel frame
+
 [manoeuvring]                          ; MMG hull coefficients; estimated from L, B, T, Cb
 ; Xvv=-0.04 ...                        ; when absent (Kijima / Clarke regressions)
 

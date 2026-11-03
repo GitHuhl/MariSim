@@ -45,6 +45,7 @@ var estimated : PackedStringArray = [] ## quantities that were estimated, not gi
 var warnings : PackedStringArray = []
 var errors : PackedStringArray = []
 
+var _windage := {}
 var _gltf_state : GLTFState
 var _visual_template : Node3D
 
@@ -293,6 +294,9 @@ func spawn(sim : SimWorld, position : PackedFloat64Array, yaw : float) -> int:
 		for key in dynamics_cfg.get_section_keys("effects"):
 			effects[key] = dynamics_cfg.get_value("effects", key)
 		sim.set_body_effects(body, effects)
+	if body >= 0:
+		var w := windage()
+		sim.set_body_windage(body, w.lateral, w.frontal, w.centre)
 	if body >= 0 and has_propulsion():
 		sim.enable_body_propulsion(body, propulsion_settings())
 		for t in thruster_settings():
@@ -312,6 +316,47 @@ func _propellers() -> PackedStringArray:
 				String(dynamics_cfg.get_value(section, "type", "propeller")) == "propeller":
 			out.append(section)
 	return out
+
+## Windage above the design waterline, measured from the rendered model: lateral and frontal
+## projected areas (m^2, 0.5 m grid) and the centre of the lateral area (vessel frame).
+## [wind] lateral_area / frontal_area / centre in dynamics.cfg override it.
+func windage() -> Dictionary:
+	if not _windage.is_empty(): return _windage
+	var tris := visual_triangles()
+	var wl : float = loading.get("draft", 0.0)
+	var cell := 0.5
+	var side := {}
+	var front := {}
+	for i in range(0, tris.size() - 2, 3):
+		var a := tris[i]
+		var b := tris[i + 1]
+		var c := tris[i + 2]
+		_rasterise(Vector2(a.z, a.y), Vector2(b.z, b.y), Vector2(c.z, c.y), cell, wl, side)
+		_rasterise(Vector2(a.x, a.y), Vector2(b.x, b.y), Vector2(c.x, c.y), cell, wl, front)
+	var centre := Vector2.ZERO
+	for k in side: centre += Vector2(k)
+	if not side.is_empty(): centre = (centre / side.size() + Vector2(0.5, 0.5)) * cell
+	_windage = { "lateral": side.size() * cell * cell, "frontal": front.size() * cell * cell, "centre": Vector3(0.0, centre.y, centre.x) }
+	if dynamics_cfg.has_section("wind"):
+		_windage.lateral = float(dynamics_cfg.get_value("wind", "lateral_area", _windage.lateral))
+		_windage.frontal = float(dynamics_cfg.get_value("wind", "frontal_area", _windage.frontal))
+		_windage.centre = dynamics_cfg.get_value("wind", "centre", _windage.centre)
+	return _windage
+
+# Marks grid cells (above `floor`) whose centres lie inside the 2D triangle.
+static func _rasterise(a : Vector2, b : Vector2, c : Vector2, cell : float, floor_y : float, out : Dictionary) -> void:
+	var lo := Vector2(minf(a.x, minf(b.x, c.x)), maxf(floor_y, minf(a.y, minf(b.y, c.y))))
+	var hi := Vector2(maxf(a.x, maxf(b.x, c.x)), maxf(a.y, maxf(b.y, c.y)))
+	if hi.y <= floor_y: return
+	var d := (b - a).cross(c - a)
+	if absf(d) < 1e-9: return
+	for j in range(floori(lo.y / cell), floori(hi.y / cell) + 1):
+		for i in range(floori(lo.x / cell), floori(hi.x / cell) + 1):
+			var p := (Vector2(i, j) + Vector2(0.5, 0.5)) * cell
+			if p.y < floor_y: continue
+			var w0 := (b - p).cross(c - p) / d
+			var w1 := (c - p).cross(a - p) / d
+			if w0 >= 0.0 and w1 >= 0.0 and w0 + w1 <= 1.0: out[Vector2i(i, j)] = true
 
 ## True with two propellers off the centreline (twin screws).
 func is_twin_screw() -> bool:
@@ -467,6 +512,10 @@ func report() -> String:
 		for t in thruster_settings():
 			kinds.append("%s %s %.0f kN" % [t.name, "thruster" if t.type == "tunnel" else "pod", t.max_thrust / 1000.0])
 		lines.append("  propulsion:    %s" % (", ".join(kinds) if not kinds.is_empty() else "none (drifts)"))
+		if _visual_template != null:
+			var wnd := windage()
+			lines.append("  windage:       side %.0f m2, front %.0f m2, centre %.1f m %s of midship, %.1f m above the keel" % [wnd.lateral, wnd.frontal,
+					absf(wnd.centre.z), "aft" if wnd.centre.z > 0.0 else "forward", wnd.centre.y])
 	if _visual_template != null:
 		var bridge := viewpoint(BRIDGE_NODE)
 		var spawn := crew_spawn()

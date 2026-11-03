@@ -48,6 +48,9 @@ struct Propulsion {
 	double rpm_port = 0.0, rpm_stbd = 0.0, rpm_port_target = 0.0, rpm_stbd_target = 0.0;
 	double thrust_port = 0.0, thrust_stbd = 0.0; // N, last step
 	double added_surge = 0.0, added_sway = 0.0, added_yaw = 0.0; // kg, kg, kg m^2
+	// Added mass in heave and added inertia in pitch and roll (typical merchant-ship values at
+	// their natural periods: heave and pitch ~1x the ship's own, roll ~0.2x).
+	double added_heave = 0.0, added_pitch = 0.0, added_roll = 0.0;
 	MmgOutput last; // forces of the last step
 	// Restricted water, last step (shallow.h): depth under the ship (m; 1e4 = open sea), mean
 	// squat (m) and the bank force (N, + toward starboard).
@@ -71,6 +74,12 @@ struct HullBody {
 	WakeTrail wake;
 	Propulsion propulsion;
 	std::vector<Thruster> thrusters; // tunnel thrusters, azimuth drives (thrusters.h)
+	// Windage above the waterline: lateral and frontal projected areas (m^2) and the centre of
+	// the lateral area (hull frame). Zero areas: estimated from the hull when MMG is enabled.
+	double wind_lateral_area = 0.0, wind_frontal_area = 0.0;
+	Vec3 wind_centre_hull;
+	Vec3 wind_force; // N, world, last step
+	Vec3 drift_force; // N, world, last step (mean wave drift)
 	TurbulenceSourceSettings turbulence;
 	// Ship-wave source low-pass: sigma = this x the hull's deepest immersion (see
 	// ocean::smooth_patch); 0 = the raw pressure patch.
@@ -165,6 +174,13 @@ public:
 	const ocean::WaveParticleField &far_waves() const { return particles; }
 	double far_wave_interval = 0.5;
 	const ocean::ObstacleField *obstacles = nullptr;
+	// Weather the ships feel besides the waves: true wind (velocity the air moves with, world,
+	// m/s, 10 m up) and the sea's significant wave height (m) and travel direction (unit,
+	// horizontal) for the mean wave drift.
+	Vec3 wind;
+	double wave_hs = 0.0;
+	Vec3 wave_direction{ 1.0, 0.0, 0.0 };
+	double air_density = 1.225;
 	ocean::KelvinSource kelvin_source(const HullBody &b) const;
 
 	// Harbour work (step 9). Lines and tugs act on their bodies every step; contact with
@@ -177,6 +193,7 @@ public:
 
 private:
 	void integrate(HullBody &b, const Vec3 &force, const Vec3 &torque) const;
+	void weather_forces(HullBody &b, const BodyKinematics &k, Vec3 &force, Vec3 &torque);
 	void harbour_forces(int index, const BodyKinematics &k, Vec3 &force, Vec3 &torque);
 
 	double dt = 1.0 / 120.0;

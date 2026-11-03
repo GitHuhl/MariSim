@@ -96,7 +96,7 @@ void World::integrate(HullBody &b, const Vec3 &force, const Vec3 &torque) const 
 		horizontal_axes(b.rotation(), f, st);
 		momentum_h = f * ((b.mass + p.added_surge) * dot(s.velocity, f)) + st * ((b.mass + p.added_sway) * dot(s.velocity, st));
 		momentum_h += Vec3{ force.x, 0.0, force.z } * dt;
-		s.velocity.y += force.y * (dt / b.mass);
+		s.velocity.y += force.y * (dt / (b.mass + p.added_heave));
 	} else {
 		s.velocity += force * (dt / b.mass);
 	}
@@ -116,6 +116,35 @@ void World::integrate(HullBody &b, const Vec3 &force, const Vec3 &torque) const 
 		s.velocity.z = vh.z;
 	}
 	s.centre_of_mass += s.velocity * dt;
+}
+
+void World::weather_forces(HullBody &b, const BodyKinematics &k, Vec3 &force, Vec3 &torque) {
+	Vec3 fwd, stbd;
+	horizontal_axes(k.rotation, fwd, stbd);
+	// Wind: drag on the windage from the wind relative to the moving ship, at the centre of the
+	// lateral area (so she heels, and weathervanes when the superstructure is aft). Isherwood-
+	// level coefficients: 0.7 head-on, 0.9 abeam.
+	b.wind_force = {};
+	const Vec3 rel{ wind.x - k.velocity.x, 0.0, wind.z - k.velocity.z };
+	const double vr = std::hypot(rel.x, rel.z);
+	if (vr > 1e-3 && b.wind_lateral_area > 0.0) {
+		const double q = 0.5 * air_density * vr;
+		const double along = dot(rel, fwd), across = dot(rel, stbd);
+		b.wind_force = fwd * (q * 0.7 * b.wind_frontal_area * along) + stbd * (q * 0.9 * b.wind_lateral_area * across);
+		const Vec3 at = k.hull_origin + k.rotation * b.wind_centre_hull;
+		force += b.wind_force;
+		torque += cross(at - k.centre_of_mass, b.wind_force);
+	}
+	// Mean wave drift: (1/16) rho g Hs^2 R^2 per metre of hull the waves meet, R^2 ~ 0.1
+	// (reflection for waves near the ship's length; order of magnitude), along the waves.
+	b.drift_force = {};
+	if (wave_hs > 0.0) {
+		const double c = std::abs(dot(wave_direction, fwd)), s = std::abs(dot(wave_direction, stbd));
+		const double exposed = b.hull_length * s + b.hull_beam * c;
+		const double f = b.hydro.water_density * b.hydro.gravity * wave_hs * wave_hs / 16.0 * 0.1 * exposed;
+		b.drift_force = Vec3{ wave_direction.x, 0.0, wave_direction.z } * f;
+		force += b.drift_force;
+	}
 }
 
 void World::harbour_forces(int index, const BodyKinematics &k, Vec3 &force, Vec3 &torque) {
@@ -200,6 +229,18 @@ void World::enable_mmg(int i, double draft, double max_rpm) {
 	p.rpm_rate = p.max_rpm / 15.0;
 	mmg_added_mass(p.coefficients, b.hull_length, draft, b.hydro.water_density, p.added_surge, p.added_sway, p.added_yaw);
 	b.inertia_hull.m[1][1] += p.added_yaw;
+	p.added_heave = b.mass;
+	p.added_pitch = b.inertia_hull.m[0][0];
+	p.added_roll = 0.2 * b.inertia_hull.m[2][2];
+	b.inertia_hull.m[0][0] += p.added_pitch;
+	b.inertia_hull.m[2][2] += p.added_roll;
+	// Windage, unless set: hull side above the design waterline plus a superstructure aft.
+	if (b.wind_lateral_area <= 0.0) {
+		const double freeboard = std::max(0.5, b.hull_depth - draft);
+		b.wind_lateral_area = b.hull_length * freeboard * 1.4;
+		b.wind_frontal_area = b.hull_beam * freeboard * 1.8;
+		b.wind_centre_hull = { b.bow_point_hull.x, b.bow_point_hull.y + draft + 0.7 * freeboard, b.bow_point_hull.z + 0.6 * b.hull_length };
+	}
 	b.inverse_inertia_hull = inverse_diagonal(b.inertia_hull);
 	b.hydro.planar_motion_drag = false;
 }
@@ -344,6 +385,9 @@ void World::step() {
 				force += f;
 				torque += cross(at - k.centre_of_mass, f);
 			}
+		}
+		if (b.propulsion.enabled) {
+			weather_forces(b, k, force, torque);
 		}
 		harbour_forces(int(&b - bodies.data()), k, force, torque);
 		integrate(b, force, torque);

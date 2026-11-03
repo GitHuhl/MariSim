@@ -113,6 +113,13 @@ public:
 	// Twin screws (enable_body_propulsion settings "shaft_offset" > 0): each engine on its own,
 	// -1..1 (set_body_controls sets both).
 	void set_body_engines(int id, double port, double starboard);
+	// Weather the ships feel: true wind (m/s, compass bearing it blows FROM) and the sea's
+	// significant wave height (m) and the bearing the waves travel TOWARD (mean wave drift).
+	void set_wind(double speed, double from_deg);
+	void set_wave_drift(double significant_height, double toward_deg);
+	// Windage above the waterline: lateral and frontal projected areas (m^2), centre of the
+	// lateral area (vessel frame). Without it, an estimate from the hull.
+	void set_body_windage(int id, double lateral_area, double frontal_area, const godot::Vector3 &centre);
 	// Thrusters (physics/thrusters.h). settings: type ("tunnel" or "azimuth"), position
 	// (Vector3, vessel frame), max_thrust (N), rate (fraction/s), turn_rate_deg. Returns its index.
 	int add_body_thruster(int id, const godot::Dictionary &settings);
