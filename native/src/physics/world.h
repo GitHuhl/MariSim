@@ -43,6 +43,9 @@ struct Propulsion {
 	double rudder = 0.0, rudder_target = 0.0;
 	double added_surge = 0.0, added_sway = 0.0, added_yaw = 0.0; // kg, kg, kg m^2
 	MmgOutput last; // forces of the last step
+	// Restricted water, last step (shallow.h): depth under the ship (m; 1e4 = open sea), mean
+	// squat (m) and the bank force (N, + toward starboard).
+	double depth = 1e4, squat = 0.0, bank_force = 0.0;
 	double u = 0.0, v = 0.0, r = 0.0; // last step's motion: surge, sway (stbd), yaw rate (bow to stbd)
 };
 
@@ -127,6 +130,9 @@ public:
 	// Switch body i to MMG manoeuvring (propeller + rudder) at design draft `draft`: adds the
 	// added masses, hands surge/sway/yaw resistance to MMG (horizontal Kerner drag off).
 	void enable_mmg(int i, double draft, double max_rpm = 0.0);
+	// MMG hull coefficients estimated from the body's own dimensions (shallow.h mmg_estimate);
+	// call before enable_mmg (overrides can be applied in between).
+	void estimate_mmg(int i, double draft);
 
 	HullBody &body(int i) { return bodies[i]; }
 	const HullBody &body(int i) const { return bodies[i]; }

@@ -281,6 +281,9 @@ Dictionary SimWorld::get_body_state(int id) const {
 		d["surge"] = p.u; // m/s through the water
 		d["sway"] = p.v; // m/s, + starboard
 		d["yaw_rate_deg"] = p.r * 180.0 / M_PI; // + bow to starboard
+		d["depth"] = p.depth; // m under the ship (1e4: open sea)
+		d["squat"] = p.squat; // m, mean
+		d["bank_force"] = p.bank_force; // N, + toward starboard
 	}
 	return d;
 }
@@ -604,6 +607,9 @@ void SimWorld::enable_body_propulsion(int id, const Dictionary &s) {
 		immersion = std::max(immersion, d);
 	}
 	const double draft = double(s.get("draft", immersion > 0.0 ? immersion : 0.5 * b.hull_depth));
+	// Hull coefficients from this hull's own dimensions; the pack's [manoeuvring] overrides
+	// them below.
+	world.estimate_mmg(id, draft);
 	ph::MmgCoefficients &c = b.propulsion.coefficients;
 	if (s.has("prop_diameter")) {
 		c.prop_diameter = double(s["prop_diameter"]) / b.hull_length;

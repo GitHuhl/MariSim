@@ -5,6 +5,7 @@
 #include "physics/mesh_hull.h"
 #include "physics/mmg.h"
 #include "physics/wake.h"
+#include "physics/shallow.h"
 #include "physics/world.h"
 
 #include <algorithm>
@@ -945,6 +946,133 @@ void test_mmg_in_world() {
 }
 
 
+// Restricted water: hull coefficients from dimensions, shallow-water hull forces, squat, banks.
+void test_restricted_water() {
+	// Clarke's estimate against KVLCC2's measured coefficients (L 320, B 58, T 20.8, Cb 0.81).
+	const MmgCoefficients kv;
+	const MmgCoefficients e = mmg_estimate(320.0, 58.0, 20.8, 0.81);
+	std::printf("INFO KVLCC2 estimated: Yv %.3f (%.3f) Yr %.3f (%.3f) Nv %.3f (%.3f) Nr %.4f (%.4f) my %.3f (%.3f) Jz %.4f (%.4f)\n", e.Yv, kv.Yv, e.Yr, kv.Yr,
+			e.Nv, kv.Nv, e.Nr, kv.Nr, e.my, kv.my, e.Jz, kv.Jz);
+	check(std::abs(e.Yv / kv.Yv - 1.0) < 0.3 && std::abs(e.Nv / kv.Nv - 1.0) < 0.15 && std::abs(e.Nr / kv.Nr - 1.0) < 0.15,
+			"estimated hull derivatives match KVLCC2 (Yv, Nv, Nr)", e.Nv / kv.Nv, 1.0);
+	check(e.Yr > 0.0 && std::abs(e.my / kv.my - 1.0) < 0.2 && std::abs(e.Jz / kv.Jz - 1.0) < 0.25, "estimated Yr sign, added mass and inertia");
+
+	const ShallowFactors deep = shallow_factors(1e4, 3.5, 12.0, 0.7), sh = shallow_factors(1.2 * 3.5, 3.5, 12.0, 0.7);
+	check(deep.sway == 1.0 && sh.sway > 2.5 && sh.yaw > 1.3, "shallow water strengthens the hull forces (h/T 1.2)", sh.sway, 2.5);
+
+	// A coaster with estimated coefficients, steaming in water of a given depth.
+	auto ship = [](double depth_m, ocean::ObstacleField *f, double com_z = 1.0) {
+		World w;
+		const HullMesh hull = make_ship_hull(ShipHullShape());
+		const double mass = RHO * displaced_volume_at_draft(hull, 3.5);
+		w.add_hull_body(hull, mass, { 0, 4.5, com_z }, { 15, 15.6, 4.56 }, { 0, -3.5, 0 }, 0.0);
+		w.estimate_mmg(0, 3.5);
+		w.enable_mmg(0, 3.5);
+		f->init(-3000.0, -6000.0, 4.0, 1500, 2000, depth_m);
+		f->finalize();
+		w.obstacles = f;
+		w.body(0).propulsion.rpm_target = w.body(0).propulsion.max_rpm;
+		for (int i = 0; i < 120 * 120; ++i) {
+			w.step();
+		}
+		return w;
+	};
+	ocean::ObstacleField fd, fs;
+	World d = ship(500.0, &fd), sw = ship(5.0, &fs);
+	const Propulsion &ps = sw.body(0).propulsion;
+	const double vol = sw.body(0).mass / RHO;
+	const double expect = squat(vol, sw.body(0).hull_length, ps.u, 5.0);
+	const double drop = d.body(0).state.centre_of_mass.y - sw.body(0).state.centre_of_mass.y;
+	std::printf("INFO squat in 5 m of water at %.2f m/s: ICORELS %.2f m, simulated sinkage %.2f m (deep-water speed %.2f m/s)\n", ps.u, expect, drop,
+			d.body(0).propulsion.u);
+	check(expect > 0.1 && std::abs(drop / expect - 1.0) < 0.35, "squat: the hull sinks by the ICORELS amount", drop, expect);
+	check(ps.u < d.body(0).propulsion.u, "slower in shallow water", ps.u, d.body(0).propulsion.u);
+	check(d.body(0).propulsion.squat < 0.02, "no squat in deep water", d.body(0).propulsion.squat, 0.02);
+
+	// Turning circles: deep vs h/T 1.3, on an even keel (centre of gravity 5 m aft of midship;
+	// the default test hull trims 2-3 deg by the bow, which would ground it).
+	auto turn = [](World w) {
+		w.body(0).propulsion.rudder_target = w.body(0).propulsion.max_rudder;
+		const Vec3 start = w.body(0).state.centre_of_mass;
+		double heading = 0.0, last = 0.0, tactical = 0.0;
+		for (int i = 0; i < 120 * 900 && heading < 180.0; ++i) {
+			w.step();
+			const Mat3 r = w.body(0).rotation();
+			double hd = std::atan2(-r.m[0][2], r.m[2][2]) * 180.0 / M_PI;
+			if (hd < last - 180.0) {
+				hd += 360.0;
+			}
+			heading = std::max(heading, hd);
+			last = hd;
+			if (heading >= 180.0) {
+				tactical = (w.body(0).state.centre_of_mass - start).x;
+			}
+		}
+		return tactical / w.body(0).hull_length;
+	};
+	ocean::ObstacleField f13;
+	ocean::ObstacleField flv;
+	World level = ship(500.0, &flv, 5.0);
+	World s13 = ship(1.3 * 3.5, &f13, 5.0);
+	const double td_deep = turn(level), td_shallow = turn(s13);
+	std::printf("INFO 35 deg turn, estimated coaster: tactical diameter %.2f L deep, %.2f L at h/T 1.3\n", td_deep, td_shallow);
+	check(td_deep > 1.8 && td_deep < 5.0, "estimated coaster turns in 1.8-5 L (deep)", td_deep, 3.0);
+	check(td_shallow > 1.25 * td_deep && td_shallow < 2.5 * td_deep, "shallow water (h/T 1.3): a turn 1.25-2.5x wider", td_shallow / td_deep, 1.25);
+
+	// 10/10 zig-zag, deep: first overshoot.
+	{
+		World z = d;
+		Propulsion &p = z.body(0).propulsion;
+		const double ten = 10.0 * M_PI / 180.0;
+		double sign = 1.0, overshoot = 0.0, first = -1.0;
+		p.rudder_target = ten;
+		int switches = 0;
+		for (int i = 0; i < 120 * 400 && switches < 3; ++i) {
+			z.step();
+			const Mat3 r = z.body(0).rotation();
+			const double hd = std::atan2(-r.m[0][2], r.m[2][2]) * 180.0 / M_PI;
+			if (sign > 0.0 && hd >= 10.0) {
+				sign = -1.0;
+				p.rudder_target = -ten;
+				++switches;
+			} else if (sign < 0.0 && hd <= -10.0) {
+				sign = 1.0;
+				p.rudder_target = ten;
+				++switches;
+			}
+			if (switches == 1) {
+				overshoot = std::max(overshoot, hd - 10.0);
+			} else if (switches == 2 && first < 0.0) {
+				first = overshoot;
+			}
+		}
+		std::printf("INFO 10/10 zig-zag, estimated coaster: first overshoot %.1f deg\n", first);
+		check(first > 0.5 && first < 15.0, "10/10 zig-zag first overshoot 0.5-15 deg", first, 15.0);
+	}
+
+	// Bank: a quay wall to starboard, the ship running parallel half a beam off it.
+	ocean::ObstacleField wall;
+	wall.init(-200.0, -200.0, 1.0, 400, 400, 10.0);
+	wall.add_polygon({ 12.0, -200.0, 200.0, -200.0, 200.0, 200.0, 12.0, 200.0 }, 1, 2.0);
+	wall.finalize();
+	BankInput bi;
+	bi.mid = { 0.0, 0.0, 0.0 };
+	bi.fwd = { 0.0, 0.0, -1.0 };
+	bi.stbd = { 1.0, 0.0, 0.0 };
+	bi.speed = 3.0;
+	bi.depth = 10.0;
+	Vec3 fb;
+	double nb = 0.0;
+	bank_forces(wall, bi, fb, nb);
+	std::printf("INFO bank, 6 m off a quay at 3 m/s: %.0f kN toward it, yaw moment %.0f kN m\n", fb.x / 1e3, nb / 1e3);
+	check(fb.x > 0.0 && nb < 0.0, "bank: pulled toward the quay, bow pushed away", fb.x, 0.0);
+	Vec3 fb2;
+	double nb2 = 0.0;
+	bi.mid = { -20.0, 0.0, 0.0 };
+	bank_forces(wall, bi, fb2, nb2);
+	check(fb2.x > 0.0 && fb2.x < 0.2 * fb.x, "bank effect fades with distance", fb2.x / fb.x, 0.2);
+}
+
 // Harbour work (step 9): mooring lines, tugs, quay and seabed contact.
 void test_harbour() {
 	auto ship = [](double depth_m) {
@@ -1077,6 +1205,7 @@ int main() {
 	test_turbulence_sources();
 	test_far_waves();
 	test_mmg_in_world();
+	test_restricted_water();
 	test_harbour();
 	std::printf("%s (%d failure%s)\n", failures ? "FAILED" : "OK", failures, failures == 1 ? "" : "s");
 	return failures ? EXIT_FAILURE : EXIT_SUCCESS;

@@ -183,8 +183,18 @@ func update(dt : float) -> void:
 			var d := (b - a).normalized()
 			var remaining := (b - position()).dot(d)
 			var inside := harbour_inside(position())
-			sim.set_body_controls(ship, _engine_for_speed(2.0 if inside else 3.5), _steer(_follow(a, b)))
-			if remaining < (turn_radius if waypoint + 1 < route.size() else 20.0):
+			# Harbour speed inside the breakwaters, and from the leg to the entrance on (she has to shed her
+			# way before turning onto the run-in: a coaster carries hers a long way).
+			var slow := inside or waypoint + 2 >= route.size()
+			sim.set_body_controls(ship, _engine_for_speed(1.2 if slow else 3.5), _steer(_follow(a, b)))
+			# Intermediate waypoints: start the next leg a turning radius early. The last one
+			# (the end of the hook onto the berth heading): be there, on the leg's heading, not
+			# just past it along the leg (a quick-turning hull can swing onto the hook already
+			# "past" its end while still pointing the other way).
+			var last := waypoint + 1 >= route.size()
+			var arrived := remaining < 20.0 and (b - position()).length() < 60.0 \
+					and absf(wrapf(atan2(d.y, d.x) - heading(), -PI, PI)) < 0.6
+			if (not last and remaining < turn_radius) or (last and arrived):
 				leg_start = b
 				waypoint += 1
 				if waypoint >= route.size():
@@ -203,7 +213,7 @@ func update(dt : float) -> void:
 			var target := alongside_point(35.0)
 			var along := (target - position()).dot(dir)
 			var speed := signf(along) * minf(1.5, sqrt(2.0 * 0.012 * absf(along)))
-			sim.set_body_controls(ship, _engine_for_speed(speed), _steer(_follow(target - dir * 400.0, target, 2.0 * length)))
+			sim.set_body_controls(ship, _engine_for_speed(speed), _steer(_follow(target - dir * 400.0, target, length)))
 			if absf(along) < 6.0 and absf(surge()) < 0.25:
 				sim.set_body_controls(ship, 0.0, 0.0)
 				_enter(Phase.BERTH)

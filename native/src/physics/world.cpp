@@ -1,5 +1,7 @@
 #include "world.h"
 
+#include "shallow.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -177,6 +179,17 @@ Vec3 propeller_point_hull(const HullBody &b) {
 	return { b.bow_point_hull.x, b.bow_point_hull.y + 0.6 * diameter, mid - b.propulsion.coefficients.xP * b.hull_length };
 }
 
+void World::estimate_mmg(int i, double draft) {
+	HullBody &b = bodies[i];
+	const double volume = b.mass / b.hydro.water_density;
+	const double cb = std::clamp(volume / (b.hull_length * b.hull_beam * draft), 0.35, 0.9);
+	const MmgCoefficients keep = b.propulsion.coefficients;
+	b.propulsion.coefficients = mmg_estimate(b.hull_length, b.hull_beam, draft, cb);
+	// Propeller and rudder geometry stay as set.
+	b.propulsion.coefficients.prop_diameter = keep.prop_diameter;
+	b.propulsion.coefficients.rudder_area = keep.rudder_area;
+}
+
 void World::enable_mmg(int i, double draft, double max_rpm) {
 	HullBody &b = bodies[i];
 	Propulsion &p = b.propulsion;
@@ -232,6 +245,25 @@ void World::step() {
 			const Vec3 mid_hull{ b.bow_point_hull.x, b.bow_point_hull.y + 0.5 * p.draft, b.bow_point_hull.z + 0.5 * b.hull_length };
 			const Vec3 mid = k.hull_origin + k.rotation * mid_hull;
 			const Vec3 vm = k.velocity + cross(k.angular_velocity, mid - k.centre_of_mass);
+			// Restricted water: depth under the ship, then hull forces, squat and banks.
+			const double volume = b.mass / b.hydro.water_density;
+			const double cb = std::clamp(volume / (b.hull_length * b.hull_beam * p.draft), 0.35, 0.9);
+			p.depth = 1e4;
+			if (obstacles != nullptr && obstacles->finalized()) {
+				const double h = obstacles->sample(mid.x, mid.z).depth;
+				p.depth = h > 0.0 ? h : 0.01;
+			}
+			MmgCoefficients cs = p.coefficients;
+			const ShallowFactors sf = shallow_factors(p.depth, p.draft, b.hull_beam, cb);
+			cs.Yv *= sf.sway;
+			cs.Nv *= sf.sway;
+			cs.Yvvv *= sf.sway;
+			cs.Nvvv *= sf.sway;
+			cs.Yr *= sf.yaw;
+			cs.Nr *= sf.yaw;
+			cs.Yrrr *= sf.yaw;
+			cs.Nrrr *= sf.yaw;
+			cs.R0 *= sf.resistance;
 			MmgInput in;
 			in.u = dot(vm, fwd);
 			in.v = dot(vm, stbd);
@@ -241,13 +273,45 @@ void World::step() {
 			in.length = b.hull_length;
 			in.draft = p.draft;
 			in.rho = b.hydro.water_density;
-			p.last = mmg_forces(p.coefficients, in);
+			p.last = mmg_forces(cs, in);
 			p.u = in.u;
 			p.v = in.v;
 			p.r = in.r;
 			const Vec3 f_mmg = fwd * p.last.X + stbd * p.last.Y;
 			force += f_mmg;
 			torque += cross(mid - k.centre_of_mass, f_mmg) + Vec3{ 0.0, -p.last.N, 0.0 };
+
+			// Squat: the hull is drawn down by the pressure drop under it (ICORELS mean
+			// sinkage, as a force the hydrostatics balance at that sinkage), trimming by the
+			// stern for fine hulls and by the bow for full ones.
+			p.squat = squat(volume, b.hull_length, std::abs(in.u), p.depth, b.hydro.gravity);
+			if (p.squat > 0.0) {
+				const double awp = b.hull_length * b.hull_beam * (1.0 + 2.0 * cb) / 3.0;
+				const Vec3 f_sq{ 0.0, -b.hydro.water_density * b.hydro.gravity * awp * p.squat, 0.0 };
+				const Vec3 at = mid + fwd * ((cb < 0.7 ? -0.1 : 0.1) * b.hull_length);
+				force += f_sq;
+				torque += cross(at - k.centre_of_mass, f_sq);
+			}
+			// Banks: suction toward a quay or channel edge, bow pushed off.
+			p.bank_force = 0.0;
+			if (obstacles != nullptr && obstacles->finalized()) {
+				BankInput bi;
+				bi.mid = mid;
+				bi.fwd = fwd;
+				bi.stbd = stbd;
+				bi.length = b.hull_length;
+				bi.beam = b.hull_beam;
+				bi.draft = p.draft;
+				bi.speed = in.u;
+				bi.depth = p.depth;
+				bi.rho = b.hydro.water_density;
+				Vec3 fb;
+				double nb = 0.0;
+				bank_forces(*obstacles, bi, fb, nb);
+				force += fb;
+				torque += cross(mid - k.centre_of_mass, fb) + Vec3{ 0.0, -nb, 0.0 };
+				p.bank_force = dot(fb, stbd);
+			}
 		}
 		harbour_forces(int(&b - bodies.data()), k, force, torque);
 		integrate(b, force, torque);
