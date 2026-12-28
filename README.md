@@ -36,9 +36,9 @@ godot4 --path . res://scenes/harbour_slice.tscn    # the harbour
 godot4 --path . res://scenes/open_ocean.tscn       # the open sea, with any ship you have added
 ```
 
-In the harbour an autopilot sails first; press **P** to take over. Steer with the wheel and levers on
-the screen, or with **W/S** for the engine and **A/D** for the helm. **Tab** hides and shows them,
-**1/2/3** picks the outside, bridge or on-foot view, and **F1** opens the settings.
+In the harbour an autopilot sails first; press **P** to take over. **W/S** is the engine, **A/D**
+the helm, **1/2/3** the outside, bridge and on-foot views, **F1** the settings.
+You can also steer with the wheel and levers on the screen, which **Tab** hides and shows.
 [Playing](docs/PLAYING.md) has all the controls.
 
 ## Documentation
