@@ -1,4 +1,5 @@
 # Plain-Nix entry point (no flakes needed):
+#   nix-build -A game && ./result/bin/marisim   the game
 #   nix-build -A native        GDExtension (pure build)
 #   nix-build -A nativeTests   C++ unit tests (build fails if a test fails)
 #   nix-build -A smoke && ./result/bin/marisim-smoke

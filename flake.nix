@@ -22,12 +22,19 @@
     in
     {
       packages.${system} = {
-        inherit (p) native smoke;
-        default = p.native;
+        inherit (p) native smoke game;
+        default = p.game;
       };
-      apps.${system}.smoke = {
-        type = "app";
-        program = pkgs.lib.getExe p.smoke;
+      # `nix run` starts the game, `nix run .#smoke` the smoke test.
+      apps.${system} = {
+        default = {
+          type = "app";
+          program = pkgs.lib.getExe p.game;
+        };
+        smoke = {
+          type = "app";
+          program = pkgs.lib.getExe p.smoke;
+        };
       };
       checks.${system} = {
         inherit (p) native;
