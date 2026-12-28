@@ -15,6 +15,8 @@ Run these from a clone. Both columns do the same thing.
 | Smoke test | `nix run .#smoke` | `nix-shell --run marisim-smoke` |
 | C++ unit tests (the build fails if a test fails) | `nix flake check` (also builds the library) | `nix-build -A nativeTests` |
 | Build the C++ library in a sandbox | `nix build` | `nix-build -A native` |
+| [Check the C++ core got no slower](BENCHMARKS.md) | `nix build .#checks.x86_64-linux.bench` | `nix-build -A benchCheck` |
+| [Time it on this machine](BENCHMARKS.md) | `nix run .#bench` | `nix-build -A bench && ./result/bin/marisim-bench` |
 | Development shell | `nix develop` | `nix-shell` |
 
 `nix run .#smoke` installs a Nix-built library if `native/bin/` is empty. The version inside the
