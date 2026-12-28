@@ -1,0 +1,54 @@
+# Hull physics
+
+`native/src/physics/`, wrapped by `SimWorld`.
+
+## Clock
+
+The step is fixed, 1/120 s by default, and time is exactly the step count times the step. The
+renderer is given the same time, so the drawn waves follow physics.
+
+`SimWorld.advance(delta)` runs whole steps from real time and lets the renderer interpolate between
+the last two. The playable scenes call `step()` themselves instead, so they don't get that
+interpolation: see
+[Known problems](../trackers/known-problems.md#ocean-and-ship-are-slightly-out-of-sync).
+
+## Floating
+
+- **Buoyancy.** Every hull triangle is cut at the waterline, using the sea height at its corners.
+  Pressure on the wet part is integrated exactly, so there is no need for finer triangles.
+- **Damping.** Pressure drag and suction in Kerner's style stand in for the waves a moving hull
+  radiates. Skin friction follows ITTC-57. Slamming comes from how fast the submerged volume grows.
+- **Rigid body.** Double precision, semi-implicit Euler, quaternion orientation. Mass, centre of
+  gravity and radii of gyration describe the loading and are given separately from the hull shape.
+- **Added mass** (ships with propulsion): the water that moves with the hull. Heave gets as much as
+  the ship's own mass, pitch as much as her own inertia, roll 0.2 times it. These are typical
+  merchant-ship values, not frequency-dependent ones.
+
+Checked against theory in the unit tests:
+
+| Quantity | Result |
+| --- | --- |
+| Buoyancy and its moment, heeled and trimmed box, against a voxel sum | Within 1e-5 |
+| Heave period, 2π√(T/g) | 3.475 s, exact |
+| Roll period, 2πk/√(g·GM) | 9.09 s, theory 9.10 s |
+| Angle of loll with negative GM | 25.7°, exact |
+| Effect of added mass on heave and roll periods | × 1.414 and × 1.096, theory √2 and √1.2 |
+| Same motion 100 km from the origin | Within 1e-9 m |
+| Repeated runs | Bit-identical |
+
+Cost: 0.85 ms per step for a 610-triangle ship, including the sea.
+
+## Large distances
+
+Physics keeps absolute positions in double precision. The renderer draws relative to an origin that
+can be moved, and the water shader shifts each wave layer to match, so waves stay in place in the
+world. The smoke test floats a ship 7700 km from the origin.
+
+## Hulls from models
+
+`mesh_hull.cpp` makes a physics hull from any 3D model. It casts rays across the model at 24 stations
+and 10 heights, keeps the outermost hits on each side, and joins them into a closed mesh. Game models
+are rarely watertight, and this ignores interiors, loose parts and open decks. The same rays find the
+length axis, the bow and the deck. A closed hull mesh supplied with the model is used as it is.
+
+[Adding user vessels](../VESSELS.md#the-hull) covers how to use it.

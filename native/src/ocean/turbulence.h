@@ -31,7 +31,7 @@ struct TurbulenceSettings {
 	double diffusivity = 0.05; // m^2/s eddy diffusion
 	// Weight of the ship waves' surface velocity (grad phi). Off by default: the pressure-patch
 	// source puts the whole draft at the surface, and its near field drives steady outward
-	// surface currents that blow the foam path into a wide fan (docs/PLAN.md, step 6).
+	// surface currents that blow the foam path into a wide fan (docs/design/wakes.md).
 	double wave_advection = 0.0;
 	double max_foam = 3.0; // saturation of foam and bubbles
 	// Breaking (step 7): foam where ship waves exceed H ~ 0.8 x depth (|h| > 0.4 depth; the rate

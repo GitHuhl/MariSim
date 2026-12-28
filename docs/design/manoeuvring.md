@@ -1,0 +1,74 @@
+# Ship handling
+
+`native/src/physics/` files `mmg`, `thrusters`, `shallow` and `world`.
+
+## The steering model
+
+Surge, sway and yaw follow the MMG standard method (Yasukawa and Yoshimura 2015): hull forces as
+polynomials of drift and turn rate, propeller thrust, and rudder force in the propeller's
+slipstream. Heave, pitch and roll stay with the [hull physics](hull-physics.md).
+
+- **Joining the two.** MMG forces act amidships at half draft, so ships heel outward in a turn. The
+  hull's pressure drag leaves out forward, sideways and turning motion, so resistance isn't counted
+  twice.
+- **Coefficients.** Each ship's are estimated from her length, beam, draft and fullness (Clarke,
+  Gedling and Hine 1983), with nonlinear terms from the KVLCC2 reference tanker. `[manoeuvring]` in a
+  ship's file replaces any of them.
+- **Moving sideways.** The polynomials are fitted for drift up to about 30° and give nonsense beyond:
+  a sideways push once drove the ship ahead with the engine stopped. Between 20° and 40° they blend
+  into crossflow drag.
+- **Response.** The shaft and the rudder follow their orders at a limited rate, 2.32° per second for
+  the rudder.
+
+### Checks
+
+KVLCC2 at full scale with her published coefficients:
+
+| Quantity | MariSim | Published |
+| --- | --- | --- |
+| Speed at 1.78 rev/s | 8.10 m/s | 7.97 m/s |
+| Advance in a 35° turn | 2.83 L | about 3.1 L |
+| Tactical diameter | 2.86 L | about 3.3 L |
+| First overshoot, 10/10 zig-zag | 4.4° | about 8° |
+
+She turns tighter and is steadier than published. The equations and coefficients were checked and
+[the cause is unknown](../trackers/known-problems.md#the-reference-tanker-turns-too-tightly).
+
+Estimated coefficients for KVLCC2's dimensions, against her measured ones: Nv −0.134 (−0.137), Nr
+−0.053 (−0.049), Yv −0.39 (−0.315), added sway mass 0.244 (0.223).
+
+The demo coaster makes 12.7 knots at full ahead and has a tactical diameter of 2.0 to 2.4 lengths.
+
+## Thrusters and twin screws
+
+- **Tunnel thrusters** push sideways where they are mounted, and fade with speed: thrust ÷ (1 + u²),
+  so half at 1 m/s and a fifth at 2 m/s.
+- **Azimuth drives** turn at a limited rate and lose a little thrust to inflow.
+- **Twin screws** each have their own shaft speed and push at their own shaft, so splitting them turns
+  the ship. The hull and rudder see the average slipstream.
+- **Ships with only pods** use the same hull forces, without a main propeller.
+
+Tests turn the coaster from rest with a bow thruster, spin a twin-screw ship nearly on the spot, and
+steer with a stern pod.
+
+## Shallow water and banks
+
+Depth and shore distance come from the [obstacle map](obstacles.md) under the ship.
+
+- **Turning and resistance** change by Kijima-type factors. With 1.3 times her draft under the
+  surface, the coaster's turn widens from 2.03 to 2.97 lengths.
+- **Squat** follows the ICORELS formula: 0.15 m sinkage simulated, 0.16 m by formula, at 2.75 m/s in
+  5 m of water. Slender hulls trim by the stern.
+- **Banks** pull the stern in and push the bow off, from the shore distance at three stations. The
+  strength is an order-of-magnitude figure after Vantorre.
+
+Propeller and rudder don't change in shallow water, and ships don't affect each other.
+
+## Wind and wave push
+
+- **Wind** acts on the area above the waterline, measured from the ship's own model, relative to her
+  motion, with drag factors of 0.7 head-on and 0.9 abeam. She heels to leeward and swings into the
+  wind. The coaster at rest in 15 m/s from the side drifts 57 m in two minutes with her bow 44° into
+  the wind.
+- **Waves** give one steady push along their direction from significant wave height and the hull
+  length they meet. It is an order-of-magnitude figure.
