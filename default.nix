@@ -6,4 +6,10 @@ let
   pins = import ./nix/pins.nix;
   pkgs = import pins.nixpkgs { config = { }; overlays = [ ]; };
 in
-import ./nix/project.nix { inherit pkgs; inherit (pins) godot-cpp; }
+let
+  project = import ./nix/project.nix { inherit pkgs; inherit (pins) godot-cpp; };
+in
+project // {
+  # Tests of the game itself, one build each: nix-build -A gameTests.quick (or .all, .harbour, ...)
+  gameTests = import ./nix/game-tests.nix { inherit pkgs; inherit (project) godot native; };
+}
