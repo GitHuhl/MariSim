@@ -173,7 +173,23 @@ func _load_model() -> bool:
 	if _visual_template == null:
 		errors.append("%s contains no scene" % visual_file.get_file())
 		return false
+	_draw_both_sides(_visual_template)
 	return true
+
+## Ship models are full of open shells and single-sheet plating (hulls without a deck, railings,
+## bulwarks), often with some faces wound the wrong way. Drawn one-sided, as glTF materials are
+## unless marked double-sided, those vanish from one side and the ship looks half missing.
+static func _draw_both_sides(model : Node) -> void:
+	for node in model.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi.mesh == null: continue
+		for s in mi.mesh.get_surface_count():
+			var material := mi.get_active_material(s)
+			if material == null:
+				material = StandardMaterial3D.new()
+				mi.mesh.surface_set_material(s, material)
+			if material is BaseMaterial3D:
+				(material as BaseMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
 
 ## Triangles in the model frame of the physics hull nodes ("physics"), the walk collision nodes
 ## ("walk") or the rendered meshes ("visual").

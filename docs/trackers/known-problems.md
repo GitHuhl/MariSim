@@ -32,13 +32,6 @@ In a gale, a ship 300 m away visibly hangs in the air.
 The shader flattens waves in water shallower than 6 m. The ship still rides them at full height. The
 demo basin is 9 m deep, so this should show only near the beach and shoals.
 
-### Half of a hull can be invisible
-
-*Seen. Fix in progress.*
-
-Hull plating is drawn from one side only, so on open models you see straight through the far side.
-Until it is fixed, see [Common problems](../VESSELS.md#common-problems).
-
 ### Short waves jitter after about a day
 
 *Read.*
