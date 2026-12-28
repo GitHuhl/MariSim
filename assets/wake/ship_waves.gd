@@ -25,7 +25,7 @@ const WATER_MAT := preload('res://assets/water/mat_water.tres')
 @export var max_steps_per_frame := 2 ## beyond this the waves skip ahead instead of catching up (each
 ## step is ~20 dispatches over the grid: catching up on a slow GPU only makes the next frame slower)
 ## Scales every hull source. The pressure-patch model puts the full draft at the surface, so
-## short waves are probably on the generous side; tune against footage (docs/PLAN.md).
+## short waves are probably on the generous side; tune against footage (docs/design/wakes.md).
 @export var amplitude := 1.0
 
 var sim : SimWorld
