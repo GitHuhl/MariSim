@@ -6,7 +6,7 @@ Where MariSim stands. Status is recorded here and nowhere else.
 | --- | --- | --- |
 | [Simulation completeness](simulation.md) | How fully is each part of the real world simulated? | 45 aspects: 5 solid, 10 partial, 15 basic, 15 missing |
 | [Features](features.md) | What can the program do, and what is planned? | 44 features: 22 working, 7 partial, 2 in progress, 11 proposed, 1 planned, 1 idea |
-| [Known problems](known-problems.md) | What is wrong, and what is known about it? | 16 open |
+| [Known problems](known-problems.md) | What is wrong, and what is known about it? | 17 open |
 
 ## What comes next
 

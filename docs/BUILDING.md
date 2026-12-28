@@ -62,8 +62,9 @@ nix-build -A nativeTests -A native
 nix-shell --run marisim-smoke
 ```
 
-Both must pass, though the smoke test
-[currently doesn't](trackers/known-problems.md#the-autopilot-berths-crooked). For a visual change, look at the frames in `smoke-out/`.
+Both must pass, though the smoke test currently doesn't: it stops at the
+[wake angle](trackers/known-problems.md#the-demo-ships-wake-measures-twice-too-wide), and the
+[autopilot's berthing](trackers/known-problems.md#the-autopilot-berths-crooked) fails too. For a visual change, look at the frames in `smoke-out/`.
 
 ## What the tests cover
 
