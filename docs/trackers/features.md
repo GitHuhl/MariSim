@@ -27,8 +27,8 @@ What the program offers players, ship makers and developers. How realistic the s
 
 | Feature | Status | Today | Still missing |
 | --- | --- | --- | --- |
-| Playing from source | Partial | `nix-shell`, a compile, then a scene started by its path | One command |
-| `nix run` starts the game | In progress | `nix run` only runs the smoke test | An app for the game and one for the vessel tool |
+| Playing from source | Working | `nix-shell`, a compile, then a scene started by its path | |
+| `nix run` starts the game | Partial | Starts the harbour or the open sea from GitHub, no clone. Checked on software rendering | A check on a real graphics card and of the sky download; an app for the vessel tool |
 | Start screen | Proposed | None | Choose a ship and an environment, then sail |
 
 ## User vessels and environments
@@ -84,5 +84,6 @@ environments/<id>/   environment.toml, map.geojson (harbours only), thumbnail.pn
 | Unit tests | Working | Four C++ programs without Godot | |
 | Smoke test without a GPU | Working | Renders every scene in software | |
 | Code usable outside Godot | Partial | The sea, ship physics and sky maths are | [Ship and harbour loading, autopilot, weather, shaders](../ARCHITECTURE.md#what-depends-on-godot) |
+| [Performance benchmarks](../BENCHMARKS.md) | Partial | A repeatable check of the C++ core, and `nix run .#bench` for the graphics | Results from a real graphics card; the check running on every push |
 | Architecture review | In progress | | |
 | Tests on every push | Working | Unit tests, game tests and rendered scenes run on GitHub ([Building](../BUILDING.md#on-github)) | |

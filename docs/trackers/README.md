@@ -12,8 +12,8 @@ Where MariSim stands. Status is recorded here and nowhere else.
 
 1. **Architecture review** (under way). Structural changes come before other polish.
 2. **Ocean and ship in step.** The cause is known, and the fix waits for the review.
-3. **User vessels and environments.** Proposed order: a game anyone can start with `nix run` (under
-   way), a safe file format, a screen for managing vessels, then the editor.
+3. **User vessels and environments.** Proposed order: a safe file format, a screen for managing vessels,
+   then the editor.
 4. **Filling the simulation's gaps**, in the order suggested in the
    [simulation tracker](simulation.md#what-to-fill-first).
 

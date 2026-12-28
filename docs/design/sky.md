@@ -30,6 +30,24 @@ are unit tests, together with real full and new Moons of 2025; the Moon is withi
 
 Local time is the nautical zone, UTC plus longitude ÷ 15.
 
+### Accuracy
+
+Compared with Astropy 7.2 at 420 random times and places (2026 to 2029, 65° S to 65° N), taking UT1
+as UTC. This was a one-off comparison, not a test in the repository.
+
+| Body | Median error | Largest error |
+| --- | --- | --- |
+| Sun, more than 5° up | 0.2′ | 0.7′ |
+| Moon, more than 5° up | 0.4′ | 0.9′ |
+| Seven bright stars, refraction left out | 0.3′ to 1.6′ | 2.0′ (Rigil Kentaurus) |
+
+These are the calculated positions, not measurements of the picture. The star part leaves out proper
+motion, nutation and aberration. It also leaves out refraction, which the Sun and Moon have: a real
+star looks 1′ higher at 45°, 5′ at 10° and 10′ at 5°. The star map has 5.3′ per texel, so drawn stars
+are blurred to about that size.
+
+The latitude and longitude come from the scene or the settings, and don't change as the ship moves.
+
 ## Exposure
 
 Exposure is fixed through the day and adapts below 25 klux, down to starlight. Colour fades in dim

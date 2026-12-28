@@ -106,7 +106,8 @@ Godot hasn't scanned the project yet. Run `godot4 --path . --import` once first.
 *Seen.*
 
 `nix-shell`, the unit tests and the smoke test all download it. Where Google Drive is blocked, none of
-them work, although only the sky needs the file.
+them work, although only the sky needs the file. The game itself starts without it, with the fixed
+panorama.
 [Building](../BUILDING.md#the-sky-dataset) has a way round it.
 
 ### Licences to settle before a release
