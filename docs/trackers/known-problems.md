@@ -1,6 +1,6 @@
 # Known problems
 
-15 open. Each says how it is known: **seen** (reproduced or measured) or **read** (found in the
+16 open. Each says how it is known: **seen** (reproduced or measured) or **read** (found in the
 code, not yet observed). Missing features are in the [simulation](simulation.md) and
 [feature](features.md) trackers instead.
 
