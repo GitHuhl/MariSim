@@ -3,6 +3,7 @@ extends Node3D
 ##  - the built-in demo pack (cfg files + a `physics_hull` node in its glb) and a folder that
 ##    holds nothing but a bare glb (everything estimated) both load and spawn;
 ##  - the collision hull node is not in the rendered scene;
+##  - every rendered surface is drawn from both sides (open hull shells don't look half missing);
 ##  - estimated cfg files written for the bare pack reload to the same ship;
 ##  - both ships float upright in the scene's waves, far from the origin.
 ## Exit code 1 on failure. Run: godot4 --path . res://tests/vessels.tscn
@@ -65,11 +66,21 @@ func _ready() -> void:
 		var hidden := visual.find_children("*", "MeshInstance3D", true, false).filter(
 				func(n): return VesselPack.is_collision_node(n.name) and n.mesh != null)
 		_expect(hidden.is_empty(), "%s: collision hull is not rendered" % pack.id)
+		_expect(_one_sided_surfaces(visual) == 0, "%s: every surface is drawn from both sides" % pack.id)
 
 	for i in int(SETTLE_SECONDS / sim.get_fixed_dt()):
 		sim.step()
 	camera.look_at_from_position(base - fwd * 95.0 + right * 30.0 + Vector3(0, 22, 0), base + Vector3(0, 2, 0))
 	_sync()
+
+func _one_sided_surfaces(visual : Node3D) -> int:
+	var count := 0
+	for mi : MeshInstance3D in visual.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh == null: continue
+		for s in mi.mesh.get_surface_count():
+			var material := mi.get_active_material(s) as BaseMaterial3D
+			if material == null or material.cull_mode != BaseMaterial3D.CULL_DISABLED: count += 1
+	return count
 
 func _sync() -> void:
 	water.set_wave_time(sim.get_render_time())

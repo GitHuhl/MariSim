@@ -1,17 +1,10 @@
 # Known problems
 
-13 open. Each says how it is known: **seen** (reproduced or measured) or **read** (found in the
+16 open. Each says how it is known: **seen** (reproduced or measured) or **read** (found in the
 code, not yet observed). Missing features are in the [simulation](simulation.md) and
 [feature](features.md) trackers instead.
 
 ## Sea and picture
-
-### Half of a hull can be invisible
-
-*Seen. Fix in progress.*
-
-Hull plating is drawn from one side only, so on open models you see straight through the far side.
-Until it is fixed, see [Common problems](../VESSELS.md#common-problems).
 
 ### Short waves jitter after about a day
 
@@ -26,6 +19,14 @@ simulated time.
 
 `main.gd` turns the wind loop down, from +5 to −30 dB, as wind speed goes up. The ocean loop goes the
 right way.
+
+### Waves run against the wind
+
+*Seen. Fix held back until the drift problem is solved.*
+
+The sea travels upwind, about 180° wrong, in the picture and the physics alike. Turning it round alone
+would push a ship astern at full ahead in a gale, because
+[waves carry a ship along too fast](#waves-carry-a-ship-along-too-fast).
 
 ## Ships
 
@@ -81,6 +82,26 @@ KVLCC2 turns in 2.86 lengths instead of about 3.3, and her zig-zag overshoot is 
 8°. The equations and coefficients were checked and the cause wasn't found.
 [Ship handling](../design/manoeuvring.md#checks) has the figures.
 
+### Waves carry a ship along too fast
+
+*Seen. Cause found, fix tried only in a test program.*
+
+With the engine stopped, and wind and the separate drift force switched off, waves carry the demo
+coaster along at 2.4 to 2.5 kn when they are 1.5 m high, and at 3.6 to 6.9 kn when they are 3.3 m high.
+
+Some drift is real. In regular waves of about the ship's own length, though, a stopped 60 m hull
+takes in all the wave energy passing over a width of about 70 m. She is 12 m wide, and theory for
+simple floating bodies puts the limit near 20 to 30 m at those lengths. The push is that energy
+divided by the wave speed. With damping switched off it disappears.
+
+There are two causes, both in `hydro.cpp`:
+
+- Wave pressure does not fade with depth, so short waves move the hull too much.
+- Damping is worked out against still water instead of the water moving in the wave.
+
+Correcting both in the test program cut the push by 70 to 76 % in those waves. In mixed seas it cut
+the drift by about a third to a half. How fast a real ship of this size drifts has not been checked.
+
 ## Building and sharing
 
 ### The vessel tool fails before the first import
@@ -95,7 +116,8 @@ Godot hasn't scanned the project yet. Run `godot4 --path . --import` once first.
 *Seen.*
 
 `nix-shell`, the unit tests and the smoke test all download it. Where Google Drive is blocked, none of
-them work, although only the sky needs the file.
+them work, although only the sky needs the file. The game itself starts without it, with the fixed
+panorama.
 [Building](../BUILDING.md#the-sky-dataset) has a way round it.
 
 ### Licences to settle before a release
