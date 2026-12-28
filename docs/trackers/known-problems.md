@@ -1,6 +1,6 @@
 # Known problems
 
-16 open. Each says how it is known: **seen** (reproduced or measured) or **read** (found in the
+18 open. Each says how it is known: **seen** (reproduced or measured) or **read** (found in the
 code, not yet observed). Missing features are in the [simulation](simulation.md) and
 [feature](features.md) trackers instead.
 
@@ -39,6 +39,23 @@ demo basin is 9 m deep, so this should show only near the beach and shoals.
 Hull plating is drawn from one side only, so on open models you see straight through the far side.
 Until it is fixed, see [Common problems](../VESSELS.md#common-problems).
 
+### Waves run against the wind
+
+*Seen.*
+
+The sea travels toward where the wind comes from, about 180° the wrong way. It showed with the wind
+from two directions, and in each of the two wave layers that move the ship. The picture matches the
+physics, so it is wrong on screen too. The likely cause is the sign of the time term in
+`spectrum_modulate.glsl`, which came with the imported ocean, and its copy in `wave_field.cpp`.
+
+The demo coaster shows the effect at full ahead. She makes 12.2 kn in calm water. With a gale (preset
+5) behind her she makes 0.9 kn, because she is meeting the waves. With the gale ahead she makes
+11.0 kn. Each run started with a fresh ship held on a fixed heading, and speed is distance made good
+over 3 minutes after 3 minutes of settling.
+
+The wind-driven drift force pushes the right way, so today it works against the waves. Fix the waves
+in the shader and the C++ together, or the ship and the picture will disagree.
+
 ### Short waves jitter after about a day
 
 *Read.*
@@ -54,6 +71,19 @@ simulated time.
 right way.
 
 ## Ships
+
+### Waves carry a ship along too fast
+
+*Seen. Cause not found.*
+
+With the engine stopped, and wind and the separate drift force switched off, the demo coaster is
+carried along by the waves at 2.4 kn in a moderate breeze (waves 1.5 m high) and 5.6 to 6.9 kn in a
+near gale (3.3 m). That looks several times too fast. No reference figure has been checked yet. The
+push comes from the water pressure on the hull. The hull model ignores the water's own motion inside
+a wave, which is one place to look.
+
+With waves and wind lined up in a gale, she averages 18.9 kn at full ahead and peaks at 27.9 kn, so
+this gets more visible once the wave direction is fixed.
 
 ### The autopilot berths crooked
 

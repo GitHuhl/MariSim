@@ -37,7 +37,7 @@ This order is a recommendation, not a decision, and starts after the architectur
 
 | Aspect | Status | What the simulation does today | What is missing |
 | --- | --- | --- | --- |
-| Wind waves | Partial | One sea drives both the picture and the ship. The two matched to 0.04 % when last measured. | The longest wave is 88 m, so a gale is short and steep. Height comes from a preset scale more than from the wind. |
+| Wind waves | Partial | One sea drives both the picture and the ship. The two matched to 0.04 % when last measured. | The longest wave is 88 m, so a gale is short and steep. Height comes from a preset scale more than from the wind. The waves [run against the wind](known-problems.md#waves-run-against-the-wind). |
 | Long ocean swell | Basic | A swell setting stretches the crests of the existing waves. | Swell from distant storms, with its own height, length and direction |
 | Waves near land | Basic | The picture flattens the sea in water shallower than 6 m. | The ship still feels the full open-sea waves there. Breakwaters shelter nothing from the sea, and waves do not bend or steepen near shore. |
 | Tides | Missing | Mean water level is fixed. | Rise and fall, and depths that follow it |
@@ -50,7 +50,7 @@ This order is a recommendation, not a decision, and starts after the architectur
 | Aspect | Status | What the simulation does today | What is missing |
 | --- | --- | --- | --- |
 | Floating and stability | Solid | Buoyancy is computed on the real hull shape. Draft, roll period and capsizing angle match theory. | Nothing major |
-| Motion in waves | Partial | The ship heaves, pitches, rolls and slams in the same sea you see. | Damping is a stand-in, and the water's own motion inside a wave does not push the hull. |
+| Motion in waves | Partial | The ship heaves, pitches, rolls and slams in the same sea you see. | Damping is a stand-in, and the water's own motion inside a wave does not push the hull. Waves [carry a ship along too fast](known-problems.md#waves-carry-a-ship-along-too-fast). |
 | Steering and turning | Partial | A published ship-handling model, scaled to each hull's dimensions | The reference tanker turns tighter than published (2.86 against 3.3 ship lengths), and the cause is unknown. |
 | Shallow water and banks | Partial | Wider turns, extra drag, squat, and suction toward quays and banks | Bank strength is a rough estimate. Propeller and rudder ignore the depth. |
 | Propellers and thrusters | Partial | Single and twin screws, bow and stern thrusters, and steerable pods | Sideways kick when going astern, and thrust loss when the propeller lifts out |
