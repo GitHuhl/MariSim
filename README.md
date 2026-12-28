@@ -20,9 +20,12 @@ godot4 --path . res://scenes/open_ocean.tscn      # any vessel pack alone at sea
 
 In the slice: **1** orbit view (hold the right mouse button and move to orbit, wheel or R/F for
 distance), **2** helm view from the bridge (right mouse button to look around), **3** on foot
-aboard (WASD, Shift to run, Space to jump, mouse to look; Esc frees the mouse). Ship: W/S
-engine order, A/D helm, Space stop, P autopilot on/off (the ship keys pause while you walk).
-**Tab** hides the HUD bar, **G** cycles lighting: LOW (2x MSAA, no GI), MEDIUM (SSAO + SSIL,
+aboard (WASD, Shift to run, Space to jump, mouse to look; Esc frees the mouse). Ship: drag the
+wheel and levers on the screen, or use the keys: W/S engines (Shift port, Ctrl starboard), A/D
+helm, Z/C bow thruster, X thrusters stop, Space stop all. White is what you ordered, blue what the
+ship is doing. P turns the autopilot on and off; giving any order yourself also takes over from
+it. L lets go the mooring lines. The ship keys pause while you walk.
+**Tab** hides the HUD, **G** cycles lighting: LOW (2x MSAA, no GI), MEDIUM (SSAO + SSIL,
 SMAA), HIGH (MEDIUM + SDFGI global illumination); it starts on HIGH with a discrete GPU, LOW
 otherwise. **F1** opens settings: lighting and anti-aliasing (Auto, Off, FXAA, SMAA, TAA,
 TAA + SMAA, MSAA 2x/4x/8x; remembered in `user://settings.cfg`), weather (sea state preset,

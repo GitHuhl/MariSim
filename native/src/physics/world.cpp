@@ -259,6 +259,7 @@ void World::step() {
 
 	for (HullBody &b : bodies) {
 		b.previous = b.state;
+		apply_orders(b);
 		BodyKinematics k;
 		k.centre_of_mass = b.state.centre_of_mass;
 		k.rotation = b.rotation();

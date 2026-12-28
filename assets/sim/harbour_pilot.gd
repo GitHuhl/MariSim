@@ -146,6 +146,20 @@ func _tugs(fore_cmd : float, aft_cmd : float, direction : float) -> void:
 	sim.set_tug(fore_tug, absf(fore_cmd), direction if fore_cmd >= 0.0 else direction + PI)
 	sim.set_tug(aft_tug, absf(aft_cmd), direction if aft_cmd >= 0.0 else direction + PI)
 
+func let_go_lines() -> void:
+	for l in lines: sim.release_mooring_line(l)
+	lines.clear()
+
+func is_fast() -> bool: ## moored: at least one line holds her
+	var all := sim.get_mooring_lines()
+	return lines.any(func(l): return not all[l].parted)
+
+## Someone else takes the ship: the tugs stop pushing and pulling. Her engine and helm orders
+## and any lines that are fast stay as they are. update() picks up again from the same phase.
+func stand_down() -> void:
+	sim.set_tug(fore_tug, 0.0, sim.get_tugs()[fore_tug].direction)
+	sim.set_tug(aft_tug, 0.0, sim.get_tugs()[aft_tug].direction)
+
 func _enter(p : Phase) -> void:
 	phase = p
 	phase_time = 0.0
@@ -160,8 +174,7 @@ func update(dt : float) -> void:
 		Phase.MOORED:
 			sim.set_body_controls(ship, 0.0, 0.0)
 			if phase_time > 5.0:
-				for l in lines: sim.release_mooring_line(l)
-				lines.clear()
+				let_go_lines()
 				_enter(Phase.LET_GO)
 		Phase.LET_GO:
 			# Both tugs pull her bodily off the quay at about half a metre per second, holding
