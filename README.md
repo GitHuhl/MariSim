@@ -19,6 +19,17 @@ around her is thin: no tides, currents, other ships or radar yet. The
 
 These are frames from the game on the High lighting preset, with the fixed panorama sky.
 
+## A true-to-life sky
+
+The Sun, the Moon and 9096 real stars stand where they do for any date, time and place on Earth, and
+the clock runs as you sail. The aim is a sky you can navigate by. Checked against
+[Astropy](https://www.astropy.org/) for 2026 to 2029, the calculated Sun and Moon are within one
+arcminute and seven bright navigation stars within two, before refraction.
+
+Taking a real fix isn't possible yet: the sky's place is set by hand and doesn't follow the ship,
+stars low in the sky lack refraction, and there is no sextant.
+[Sky](docs/design/sky.md#accuracy) has the numbers.
+
 ## Try it
 
 You need Linux on x86_64, [Nix](https://nixos.org/download/) with flakes enabled, and a GPU with

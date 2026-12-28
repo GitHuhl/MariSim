@@ -15,10 +15,10 @@ What the program offers players, ship makers and developers. How realistic the s
 | Area | Working | Partial | In progress | Proposed | Planned | Idea |
 | --- | --- | --- | --- | --- | --- | --- |
 | Playing | 4 | 2 | 0 | 1 | 1 | 0 |
-| Getting and starting the game | 1 | 1 | 0 | 1 | 0 | 0 |
+| Getting and starting the game | 0 | 1 | 1 | 1 | 0 | 0 |
 | User vessels and environments | 6 | 2 | 1 | 8 | 0 | 0 |
 | Picture | 8 | 0 | 0 | 0 | 0 | 1 |
-| Code and tools | 3 | 2 | 1 | 1 | 0 | 0 |
+| Code and tools | 3 | 1 | 1 | 1 | 0 | 0 |
 
 ## Playing
 

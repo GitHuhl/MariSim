@@ -1,6 +1,6 @@
 # Known problems
 
-17 open. Each says how it is known: **seen** (reproduced or measured) or **read** (found in the
+16 open. Each says how it is known: **seen** (reproduced or measured) or **read** (found in the
 code, not yet observed). Missing features are in the [simulation](simulation.md) and
 [feature](features.md) trackers instead.
 
@@ -31,23 +31,6 @@ In a gale, a ship 300 m away visibly hangs in the air.
 
 The shader flattens waves in water shallower than 6 m. The ship still rides them at full height. The
 demo basin is 9 m deep, so this should show only near the beach and shoals.
-
-### Half of a hull can be invisible
-
-*Seen. Fix in progress.*
-
-Hull plating is drawn from one side only, so on open models you see straight through the far side.
-Until it is fixed, see [Common problems](../VESSELS.md#common-problems).
-
-### The demo ship's wake measures twice too wide
-
-*Seen, in one run on software rendering.*
-
-`tests/ship_waves.gd` fails, and with it the smoke test. It measures the coaster's wake at 38.7°
-where theory gives 19.5°, at 4.49 m/s. The wavelength is right (12.89 m, theory 12.93 m), and the wave
-solver passes its own test against the CPU. An earlier run measured 20.17° at 4.78 m/s
-([Wakes](../design/wakes.md)). The cause hasn't been looked for, and the angle fit itself may be at
-fault.
 
 ### Short waves jitter after about a day
 
