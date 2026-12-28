@@ -1,5 +1,5 @@
 extends Node3D
-## Vessel packs end to end (docs/MODDING.md):
+## Vessel packs end to end (docs/VESSELS.md):
 ##  - the built-in demo pack (cfg files + a `physics_hull` node in its glb) and a folder that
 ##    holds nothing but a bare glb (everything estimated) both load and spawn;
 ##  - the collision hull node is not in the rendered scene;
