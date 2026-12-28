@@ -86,7 +86,10 @@ func _bench_scene(scene_name : String, level : String) -> bool:
 	if scene.ship_id < 0:
 		push_error("bench: %s has no ship" % scene_name)
 		return false
-	scene.throttle = 1.0
+	# Full ahead. The order is moving from the scene into SimWorld; set() because a direct
+	# assignment doesn't compile once the scene's variable is gone.
+	if "throttle" in scene: scene.set("throttle", 1.0)
+	else: scene.sim.set_body_controls(scene.ship_id, 1.0, 0.0)
 	# As the G key does; not the player's saved lighting and anti-aliasing.
 	scene.graphics = GraphicsQuality.Level[level]
 	scene.aa = GraphicsQuality.AA.AUTO
