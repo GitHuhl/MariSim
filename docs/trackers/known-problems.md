@@ -1,6 +1,6 @@
 # Known problems
 
-16 open. Each says how it is known: **seen** (reproduced or measured) or **read** (found in the
+15 open. Each says how it is known: **seen** (reproduced or measured) or **read** (found in the
 code, not yet observed). Missing features are in the [simulation](simulation.md) and
 [feature](features.md) trackers instead.
 
@@ -54,14 +54,6 @@ simulated time.
 right way.
 
 ## Ships
-
-### The autopilot berths crooked
-
-*Seen.*
-
-`tests/slice_headless.gd` fails, and with it the smoke test. The autopilot returns to the berth, but
-stops 16 m along it and 13.7° off the heading, still drifting at 0.12 m/s with slack lines. The test
-allows 10 m and 6°. The cause hasn't been looked for.
 
 ### Ship files can run code
 
@@ -121,7 +113,8 @@ Godot hasn't scanned the project yet. Run `godot4 --path . --import` once first.
 *Seen.*
 
 `nix-shell`, the unit tests and the smoke test all download it. Where Google Drive is blocked, none of
-them work, although only the sky needs the file.
+them work, although only the sky needs the file. `nix-build -A nativeTests.withoutSky` and
+`gameTests` do work without it.
 [Building](../BUILDING.md#the-sky-dataset) has a way round it.
 
 ### Licences to settle before a release

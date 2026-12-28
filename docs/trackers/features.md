@@ -18,13 +18,13 @@ What the program offers players, ship makers and developers. How realistic the s
 | Getting and starting the game | 0 | 1 | 1 | 1 | 0 | 0 |
 | User vessels and environments | 6 | 2 | 1 | 8 | 0 | 0 |
 | Picture | 8 | 0 | 0 | 0 | 0 | 1 |
-| Code and tools | 3 | 1 | 1 | 1 | 0 | 0 |
+| Code and tools | 4 | 1 | 1 | 0 | 0 | 0 |
 
 ## Playing
 
 | Feature | Status | Today | Still missing |
 | --- | --- | --- | --- |
-| Harbour trip | Partial | Leave the berth, go to sea, come back, by autopilot or by hand | The autopilot [ends up crooked at the berth](known-problems.md#the-autopilot-berths-crooked) |
+| Harbour trip | Partial | Leave the berth, go to sea, come back, by autopilot or by hand | Taking over from the autopilot leaves the tugs pulling, or the lines fast with no key to let them go |
 | Open-ocean scene | Working | Sail any installed ship in any weather | |
 | Outside, bridge and on-foot views | Working | Switch with 1, 2 and 3 | |
 | Status bar and settings panel | Working | Graphics, weather, sky and ship choice | |
@@ -95,4 +95,4 @@ environments/<id>/   environment.toml, map.geojson (harbours only), thumbnail.pn
 | Smoke test without a GPU | Working | Renders every scene in software | |
 | Code usable outside Godot | Partial | The sea, ship physics and sky maths are | [Ship and harbour loading, autopilot, weather, shaders](../ARCHITECTURE.md#what-depends-on-godot) |
 | Architecture review | In progress | | |
-| Tests on every push | Proposed | Run by hand before pushing | A CI job |
+| Tests on every push | Working | Unit tests, game tests and rendered scenes run on GitHub ([Building](../BUILDING.md#on-github)) | |

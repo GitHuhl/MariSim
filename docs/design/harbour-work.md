@@ -30,17 +30,18 @@ Two details took work:
 2. Follow the route out through the entrance. She changes to the next leg one turning radius early, so
    she never circles a waypoint she can't reach.
 3. Turn at sea and come back, slowing to 1.2 m/s from the leg to the entrance onward.
-4. Run in on a line 35 m off the berth, never faster than √(2 · 0.012 · distance) m/s.
-5. Tugs push her in at 0.3 m/s or less, easing to 0.1. Lines go to the nearest bollards and are hove
+4. Run in on a line 35 m off the berth, never faster than √(2 · 0.006 · distance) m/s. She
+   doesn't steer once she has stopped, so the engine never backs her up to the mark here.
+5. Tugs hold her about 20 m off while they swing her parallel and the engine brings her abreast.
+   Then they push her in at 0.3 m/s or less, easing to 0.1. Lines go to the nearest bollards and are hove
    in.
 
 ## Checks
 
 `tests/slice_headless.gd` runs the whole trip without graphics, about 30 simulated minutes in 30 s. It
 requires every stage in order, the ship at rest within 2 m of the quay, 10 m along it and 6° of
-heading, with four lines fast and none parted. When first built she lay 0.05 m into the fenders, 5 m along,
-0.1° off. The test
-[doesn't pass at the moment](../trackers/known-problems.md#the-autopilot-berths-crooked). `tests/slice.tscn` does the same with the scene drawn, at 300 times speed.
+heading, with four lines fast and none parted. She ends up 0.07 m into the
+fenders, 0.5 m along and 0.5° off. `tests/slice.tscn` does the same with the scene drawn, at 300 times speed.
 
 The harbour is fictional because OpenStreetMap couldn't be reached when it was made. The
 [loader](../HARBOURS.md) reads OpenStreetMap exports.
