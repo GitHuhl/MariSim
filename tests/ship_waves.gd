@@ -53,7 +53,7 @@ func _ready() -> void:
 	add_child(wake)
 	wake.track(sim, ship_id)
 	# The pack's propeller and rudder (MMG); ~73 % rpm gives Fr ~0.2, the regime where the
-	# measured cusp is Kelvin's (at higher Fr the bright cusps move, see docs/PLAN.md).
+	# measured cusp is Kelvin's (at higher Fr the bright cusps move, see docs/design/wakes.md).
 	sim.set_body_controls(ship_id, 0.73, 0.0)
 	for i in int(150.0 / sim.get_fixed_dt()): # reach steady speed: an accelerating source distorts the wake
 		sim.step()

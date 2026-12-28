@@ -1,5 +1,5 @@
 extends SceneTree
-## marisim-vessel: inspect and set up vessel packs (docs/MODDING.md). Runs headless.
+## marisim-vessel: inspect and set up vessel packs (docs/VESSELS.md). Runs headless.
 ##
 ##   marisim-vessel list                       packs found in the search paths
 ##   marisim-vessel check <pack-or-glb>...     plain-language report; exit 1 on errors
