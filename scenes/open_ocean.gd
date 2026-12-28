@@ -1,7 +1,7 @@
 extends ShipScene
 ## Open ocean, no harbour: one ship at sea for trials (handling, seakeeping, views, weather).
 ## Pick the ship in the settings panel (F1 > Vessel: every pack under the vessel search paths,
-## see docs/MODDING.md); it restarts at sea with the chosen ship. Weather starts at a moderate
+## see docs/VESSELS.md); it restarts at sea with the chosen ship. Weather starts at a moderate
 ## breeze (Hs ~2 m); change it in F1 > Weather.
 ##
 ## Keys (see ShipScene): W/S engine order, A/D helm, Space stop + midships, F5 restart at sea;
