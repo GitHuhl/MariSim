@@ -18,7 +18,7 @@ What the program offers players, ship makers and developers. How realistic the s
 | Getting and starting the game | 1 | 1 | 0 | 1 | 0 | 0 |
 | User vessels and environments | 6 | 2 | 1 | 8 | 0 | 0 |
 | Picture | 8 | 0 | 0 | 0 | 0 | 1 |
-| Code and tools | 3 | 1 | 1 | 1 | 0 | 0 |
+| Code and tools | 3 | 2 | 1 | 1 | 0 | 0 |
 
 ## Playing
 
@@ -94,5 +94,6 @@ environments/<id>/   environment.toml, map.geojson (harbours only), thumbnail.pn
 | Unit tests | Working | Four C++ programs without Godot | |
 | Smoke test without a GPU | Working | Renders every scene in software | |
 | Code usable outside Godot | Partial | The sea, ship physics and sky maths are | [Ship and harbour loading, autopilot, weather, shaders](../ARCHITECTURE.md#what-depends-on-godot) |
+| [Performance benchmarks](../BENCHMARKS.md) | Partial | A repeatable check of the C++ core, and `nix run .#bench` for the graphics | Results from a real graphics card; the check running on every push |
 | Architecture review | In progress | | |
 | Tests on every push | Proposed | Run by hand before pushing | A CI job |

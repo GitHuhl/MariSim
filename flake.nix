@@ -25,7 +25,8 @@
         inherit (p) native smoke game;
         default = p.game;
       };
-      # `nix run` starts the game, `nix run .#smoke` the smoke test.
+      # `nix run` starts the game, `nix run .#smoke` the smoke test, `nix run .#bench`
+      # the benchmarks.
       apps.${system} = {
         default = {
           type = "app";
@@ -35,10 +36,15 @@
           type = "app";
           program = pkgs.lib.getExe p.smoke;
         };
+        bench = {
+          type = "app";
+          program = pkgs.lib.getExe (p.mkBench (self.shortRev or "local"));
+        };
       };
       checks.${system} = {
         inherit (p) native;
         native-tests = p.nativeTests;
+        bench = p.benchCheck;
       };
       devShells.${system}.default = p.shell;
     };

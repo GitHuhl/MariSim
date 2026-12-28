@@ -383,7 +383,12 @@ let
       echo "  vessel packs:  marisim-vessel list | check <pack> | init <model.glb>"
     '';
   };
+
+  # Performance benchmarks (nix/bench.nix).
+  benches = import ./bench.nix { inherit pkgs godot gameData; };
 in
 {
   inherit native nativeTests game gameData smoke smokeDev vesselTool shell godot skyDataset;
+  inherit (benches) benchCounts benchCheck mkBench;
+  bench = benches.mkBench "local";
 }
