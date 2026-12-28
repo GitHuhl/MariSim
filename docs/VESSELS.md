@@ -206,6 +206,11 @@ higher than 0.45 m (0.15 to 0.25 m looks right). Anything higher is a wall. With
 `walk_collision` the drawn model is walked on. Add one if the model has gaps, glass, thin rails or
 ladders.
 
+### Drawing
+
+Every surface is drawn from both sides, whatever the material's `doubleSided` setting says. Open hulls,
+thin plating and faces that point the wrong way don't disappear from one side.
+
 ### Common problems
 
 | What you see | Cause and fix |
@@ -215,7 +220,6 @@ ladders.
 | "this loading capsizes" | Lower `centre_of_gravity`, or remove it to have it estimated. |
 | Rolls slowly and heavily | GM is small. Lower `centre_of_gravity`. |
 | She only drifts | There is no `[propulsion.*]` section. |
-| Half the hull is invisible from some angles | Faces are drawn from one side only. In Blender, recalculate normals to point outside, or turn off *Backface Culling* on the material before exporting. |
 
 ## Not supported yet
 
