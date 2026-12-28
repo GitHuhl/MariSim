@@ -21,7 +21,9 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
-      - run: python3 -I tools/check_docs.py
+      # The tracker totals show up on the run's summary page.
+      - run: python3 -I tools/check_docs.py | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash # with pipefail
 
   check:
     name: ${{ matrix.name }}

@@ -1,6 +1,6 @@
 # Known problems
 
-15 open. Each says how it is known: **seen** (reproduced or measured) or **read** (found in the
+Each says how it is known: **seen** (reproduced or measured) or **read** (found in the
 code, not yet observed). Missing features are in the [simulation](simulation.md) and
 [feature](features.md) trackers instead.
 
@@ -113,8 +113,7 @@ Godot hasn't scanned the project yet. Run `godot4 --path . --import` once first.
 *Seen.*
 
 `nix-shell`, the unit tests and the smoke test all download it. Where Google Drive is blocked, none of
-them work, although only the sky needs the file. `nix-build -A nativeTests.withoutSky` and
-`gameTests` do work without it.
+them work, although only the sky needs the file.
 [Building](../BUILDING.md#the-sky-dataset) has a way round it.
 
 ### Licences to settle before a release

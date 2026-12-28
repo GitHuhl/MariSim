@@ -1,7 +1,7 @@
 # MariSim — notes for Claude
 
 - Start at `docs/README.md`. Structure: `docs/ARCHITECTURE.md`. Goals and decisions: `docs/VISION.md`. How parts work: `docs/design/`.
-- **Status lives only in `docs/trackers/`.** A change to what is simulated, a feature, or a known problem updates its row, the counts and the matching guide in the same commit. Then run `python3 -I tools/check_docs.py` (in `nix-shell`).
+- **Status lives only in `docs/trackers/`.** A change to what is simulated, a feature, or a known problem updates its row and the matching guide in the same commit. No totals in the trackers: pull requests would clash over them. Then run `python3 -I tools/check_docs.py` (in `nix-shell`).
 - Guides describe what works now. Planned work goes in the trackers.
 - Say "adding user vessels into the game", "user vessels" and "user environments". Never call them mods.
 - The author runs NixOS (stable channel). All builds and runs go through Nix: `nix/project.nix` defines everything, and `shell.nix`/`default.nix` and `flake.nix` wrap it. The author likes `nix run` for building and testing; keep the plain `nix-shell` / `nix-build -A <attr>` forms working too, and document both. Never install or use a host (non-Nix) compiler, Godot binary, or toolchain.
