@@ -89,7 +89,7 @@ struct HullBody {
 	// Ship-wave amplitude scale, applied to the grid source and the far-field particles alike.
 	// A surface pressure patch of the full draft acts like a hovercraft, not a slender hull the
 	// water flows around: 0.4 brings a 56 m coaster's waves to the few tenths of a metre seen
-	// in practice (order of magnitude; tune against footage, docs/PLAN.md).
+	// in practice (order of magnitude; tune against footage, docs/design/wakes.md).
 	double wave_amplitude = 0.4;
 	bool far_waves = true; // emit Kelvin wave particles (step 8)
 	SpraySettings spray;
