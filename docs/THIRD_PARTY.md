@@ -45,6 +45,7 @@ Anything not listed is as imported. Record new changes here.
   surface is updated every frame, together. Without one, updates are spread over frames as before.
 - `spectrum_compute.glsl`: the random numbers belong to the wave instead of the texel, so all map sizes
   show the same waves. The 1024 map's waves are the same as before, moved by half a texel (4 cm).
+- `spectrum_modulate.glsl`: waves run toward `wind_direction`. Before, they ran the opposite way.
 - `wave_generator.gd`: the displacement texture can be read back, for the tests.
 
 **Additions to `water.gdshader`.** Each leaves the picture as it was while its input isn't set.

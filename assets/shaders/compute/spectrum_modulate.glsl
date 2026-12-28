@@ -28,7 +28,7 @@ layout(push_constant) restrict readonly uniform PushConstants {
 	uint cascade_index;
 };
 
-/** Returns exp(j*x) assuming x >= 0. */
+/** Returns exp(j*x). */
 vec2 exp_complex(in float x) {
 	return vec2(cos(x), sin(x));
 }
@@ -63,7 +63,9 @@ void main() {
 	// --- WAVE SPECTRUM MODULATION ---
 	vec4 h0 = imageLoad(spectrum, id); // xy=h0(k), zw=conj(h0(-k))
 	float dispersion = dispersion_relation(k) * time;
-	vec2 modulation = exp_complex(dispersion);
+	// The inverse FFT sums h*exp(+j*k.x), so h0(k) needs exp(-j*w*t) to travel along +k.
+	// Must match CascadeField::evaluate() (native/src/ocean/wave_field.cpp).
+	vec2 modulation = exp_complex(-dispersion);
 	// Note: h respects the complex conjugation property
 	vec2 h = mul_complex(h0.xy, modulation) + mul_complex(h0.zw, conj_complex(modulation));
 	vec2 h_inv = vec2(-h.y, h.x); // Used to simplify complex multiplication operations

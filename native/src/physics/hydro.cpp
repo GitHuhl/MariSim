@@ -47,6 +47,8 @@ void compute_hydro_forces(const HullMesh &hull, const BodyKinematics &body, cons
 	const bool rates = ws.has_previous && ws.depth.size() == nv && dt > 0.0;
 	ws.previous_depth.swap(ws.depth);
 	ws.depth.resize(nv);
+	ws.pressure.assign(nv, 0.0);
+	ws.rise.assign(nv, 0.0);
 	if (ws.surface_cache.size() != 2 * nv) {
 		ws.surface_cache.assign(2 * nv, 0.0);
 	}
@@ -58,7 +60,13 @@ void compute_hydro_forces(const HullMesh &hull, const BodyKinematics &body, cons
 	for (size_t i = 0; i < nv; ++i) {
 		const Vec3 w = body.hull_origin + body.rotation * hull.vertices[i];
 		ws.world_vertices[i] = w;
-		ws.depth[i] = water.height(w.x, w.z, &ws.surface_cache[2 * i]) - w.y;
+		const double height = water.height(w.x, w.z, &ws.surface_cache[2 * i]);
+		ws.depth[i] = height - w.y;
+		if (ws.depth[i] > 0.0) {
+			const ocean::WaterMotion m = water.below(w.x, w.z, ws.depth[i], height, &ws.surface_cache[2 * i]);
+			ws.pressure[i] = m.head - w.y;
+			ws.rise[i] = m.rise;
+		}
 	}
 
 	out = HydroResult();
@@ -92,7 +100,7 @@ void compute_hydro_forces(const HullMesh &hull, const BodyKinematics &body, cons
 		for (int k = 0; k < 3; ++k) {
 			const int k1 = (k + 1) % 3;
 			if (d[k] > 0.0) {
-				poly[count++] = { p[k], d[k] };
+				poly[count++] = { p[k], ws.pressure[hull.indices[3 * t + k]] };
 			}
 			if ((d[k] > 0.0) != (d[k1] > 0.0)) {
 				const double s = d[k] / (d[k] - d[k1]);
@@ -127,6 +135,7 @@ void compute_hydro_forces(const HullMesh &hull, const BodyKinematics &body, cons
 		if (!params.planar_motion_drag) {
 			v -= Vec3{ body.velocity.x, 0.0, body.velocity.z } + cross(Vec3{ 0.0, body.angular_velocity.y, 0.0 }, r);
 		}
+		v.y -= (ws.rise[i0] + ws.rise[i1] + ws.rise[i2]) / submerged; // mean over the wet corners
 		const double speed = length(v);
 		Vec3 f;
 		if (speed > 1e-9) {

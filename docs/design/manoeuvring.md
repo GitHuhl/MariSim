@@ -70,5 +70,6 @@ Propeller and rudder don't change in shallow water, and ships don't affect each 
   motion, with drag factors of 0.7 head-on and 0.9 abeam. She heels to leeward and swings into the
   wind. The coaster at rest in 15 m/s from the side drifts 57 m in two minutes with her bow 44° into
   the wind.
-- **Waves** give one steady push along their direction from significant wave height and the hull
+- **Waves** push through the [pressure on the hull](hull-physics.md#waves-carrying-a-ship-along).
+  On top comes one steady push along their direction from significant wave height and the hull
   length they meet. It is an order-of-magnitude figure.
