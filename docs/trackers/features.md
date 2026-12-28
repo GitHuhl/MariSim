@@ -17,7 +17,7 @@ What the program offers players, ship makers and developers. How realistic the s
 | Playing | 4 | 2 | 0 | 1 | 1 | 0 |
 | Getting and starting the game | 0 | 1 | 1 | 1 | 0 | 0 |
 | User vessels and environments | 6 | 2 | 1 | 8 | 0 | 0 |
-| Picture | 7 | 0 | 1 | 0 | 0 | 1 |
+| Picture | 8 | 0 | 0 | 0 | 0 | 1 |
 | Code and tools | 3 | 1 | 1 | 1 | 0 | 0 |
 
 ## Playing
@@ -83,7 +83,7 @@ environments/<id>/   environment.toml, map.geojson (harbours only), thumbnail.pn
 | Lighting presets | Working | Low, Medium, High | Cost not measured on a real graphics card |
 | Anti-aliasing | Working | Nine choices | |
 | Fixed-panorama sky | Working | Used when the sky dataset is missing | |
-| Gameplay screenshots in the README | In progress | None | Taken once `nix run` starts the game |
+| Gameplay screenshots in the README | Working | Four frames, with the fixed panorama sky | One with the physical sky |
 | Hardware ray tracing | Idea | Not used | An engine that does it well in real time |
 
 ## Code and tools

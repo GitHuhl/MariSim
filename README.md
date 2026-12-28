@@ -11,7 +11,13 @@ back alongside with tugs and mooring lines. The water and the ship are the stron
 around her is thin: no tides, currents, other ships or radar yet. The
 [trackers](docs/trackers/README.md) show exactly what works and what doesn't.
 
-<!-- Gameplay screenshots go here. -->
+![The demo coaster at sea in a moderate breeze, leaving a foaming wake](docs/images/wake-at-sea.jpg)
+
+| Full ahead at sea | On the bridge in a gale | Moored in the demo harbour |
+| --- | --- | --- |
+| ![The demo coaster seen from the side in open sea](docs/images/open-sea.jpg) | ![The view over the bow from the bridge, rolling in heavy seas with spray coming over](docs/images/helm-in-a-gale.jpg) | ![The demo coaster alongside the quay](docs/images/harbour.jpg) |
+
+These are frames from the game on the High lighting preset, with the fixed panorama sky.
 
 ## Try it
 
