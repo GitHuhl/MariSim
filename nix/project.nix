@@ -16,10 +16,12 @@ let
   # level only, no polarisation), from the authors' link in github.com/PetrVevoda/pragueskymodel.
   # Not in git; pinned by hash. If Google Drive refuses the download, fetch the file by hand and
   # add it: nix-store --add-fixed sha256 PragueSkyModelGround.dat
+  skyUrl = "https://drive.usercontent.google.com/download?id=1IflyFZTJxC_N298yXq_2GK4ycIsVJZk6&export=download&confirm=t";
+  skySha256 = "76bd619dc6dfcbc900c2996436dd6cf68197c03e3982fe5580f2b109ce1c71c2";
   skyDataset = pkgs.fetchurl {
     name = "PragueSkyModelGround.dat";
-    url = "https://drive.usercontent.google.com/download?id=1IflyFZTJxC_N298yXq_2GK4ycIsVJZk6&export=download&confirm=t";
-    sha256 = "76bd619dc6dfcbc900c2996436dd6cf68197c03e3982fe5580f2b109ce1c71c2";
+    url = skyUrl;
+    sha256 = skySha256;
   };
 
   # Pure build of the GDExtension.
@@ -84,15 +86,24 @@ let
   # the harbour scene (quay reflects, beach absorbs), the vertical slice (physics only, then
   # rendered), writing frames to
   # $MARISIM_SMOKE_OUT (default ./smoke-out). Fails on any
-  # script/shader/engine error. If native/bin has no library yet, the
-  # Nix-built one is installed there (a local scons build is never replaced).
-  # withNative: install the Nix-built library if native/bin has none (for `nix run`). The
-  # dev shell's copy doesn't, so a C++ compile error never blocks entering the shell.
+  # script/shader/engine error.
+  # withNative (for `nix run`): without a project argument, tests a throwaway copy of the packaged
+  # game with the Nix-built library, so it needs no checkout and can't pick up a stale local
+  # build. The dev shell's copy tests the checkout and its scons build instead, so a C++ compile
+  # error never blocks entering the shell.
   mkSmoke = withNative: pkgs.writeShellApplication {
     name = "marisim-smoke";
     runtimeInputs = [ godot pkgs.xvfb-run pkgs.gnugrep pkgs.coreutils ];
     text = ''
-      project="''${1:-$PWD}"
+      project="''${1:-${if withNative then "" else "$PWD"}}"
+      ${lib.optionalString withNative ''
+      # No checkout needed: test a throwaway copy of the packaged game (`nix run <flake>#smoke`).
+      if [ -z "$project" ]; then
+        project="$(mktemp -d)"
+        trap 'rm -rf "$project"' EXIT
+        cp -r --no-preserve=mode ${gameData}/share/marisim/. ${testSource}/. "$project"
+      fi
+      ''}
       frames="''${2:-120}"
       out="''${MARISIM_SMOKE_OUT:-$PWD/smoke-out}"
       log="$(mktemp)"
@@ -107,10 +118,6 @@ let
           godot4 --path "$project" --rendering-driver vulkan --audio-driver Dummy "$@"
       }
 
-      # Not --headless: @tool scripts (the ocean) need a RenderingDevice.
-      echo ">> importing $project"
-      gd --import 2>&1 | tee "$log"
-
       lib="$project/native/bin/libmarisim.linux.template_debug.x86_64.so"
       if [ ! -e "$lib" ]; then
         ${if withNative then ''
@@ -120,6 +127,10 @@ let
         echo ">> FAIL: $lib missing; build it first: (cd native && scons)"; exit 1
         ''}
       fi
+
+      # Not --headless: @tool scripts (the ocean) need a RenderingDevice.
+      echo ">> importing $project"
+      gd --import 2>&1 | tee "$log"
 
       echo ">> loading GDExtension"
       godot4 --headless --path "$project" -s res://tests/native_smoke.gd 2>&1 | tee -a "$log"
@@ -205,6 +216,112 @@ let
       echo ">> OK"
     '';
   };
+
+  # The game's own files (no tests, tools or C++ sources).
+  gameSource = lib.fileset.toSource {
+    root = ../.;
+    fileset = lib.fileset.unions [
+      ../project.godot
+      ../icon.svg
+      ../icon.svg.import
+      ../main.gd
+      ../main.gd.uid
+      ../main.tscn
+      ../LICENSE
+      ../addons
+      ../assets
+      ../scenes
+      ../vessels
+      ../harbours
+      ../native/marisim.gdextension
+      ../native/marisim.gdextension.uid
+    ];
+  };
+
+  # What the smoke test needs on top of the game.
+  testSource = lib.fileset.toSource {
+    root = ../.;
+    fileset = lib.fileset.unions [ ../tests ../tools ];
+  };
+
+  # The project with the GDExtension in place and Godot's import cache (.godot) already built,
+  # so it runs from the read-only Nix store. Importing needs a RenderingDevice (@tool scripts:
+  # the ocean), hence lavapipe under Xvfb instead of --headless.
+  gameData = pkgs.stdenvNoCC.mkDerivation {
+    pname = "marisim-data";
+    version = "0.1.0";
+    src = gameSource;
+    nativeBuildInputs = [ godot pkgs.xvfb-run ];
+    buildPhase = ''
+      runHook preBuild
+      export HOME="$TMPDIR/home"
+      mkdir -p "$HOME"
+      install -Dm644 -t native/bin ${native}/lib/*.so
+      export VK_DRIVER_FILES=${lavapipeIcd} VK_ICD_FILENAMES=${lavapipeIcd}
+      xvfb-run -a -s "-screen 0 1280x720x24" \
+        godot4 --path "$PWD" --rendering-driver vulkan --audio-driver Dummy --import 2>&1 | tee import.log
+      if grep -E "SCRIPT ERROR|Parse Error|SHADER ERROR|^ERROR:" import.log; then
+        echo "importing the project failed"; exit 1
+      fi
+      rm import.log
+      runHook postBuild
+    '';
+    installPhase = ''
+      runHook preInstall
+      mkdir -p $out/share/marisim
+      cp -r . $out/share/marisim
+      runHook postInstall
+    '';
+    dontFixup = true; # prebuilt add-on libraries: keep them as they are in the repository
+  };
+
+  # The game: `nix run` (flake) or `nix-build -A game && ./result/bin/marisim`.
+  game = pkgs.writeShellApplication {
+    name = "marisim";
+    runtimeInputs = [ godot pkgs.coreutils pkgs.curl ];
+    text = ''
+      usage() {
+        cat <<'EOF'
+      usage: marisim [harbour|ocean] [--vessels <folder>]
+        harbour   the demo harbour, with tugs and mooring lines (default)
+        ocean     open sea, with any of your vessels (F1 > Vessel)
+        --vessels also look for vessels in this folder
+      EOF
+      }
+      scene=harbour_slice
+      case "''${1:-}" in
+        harbour) shift ;;
+        ocean) scene=open_ocean; shift ;;
+      esac
+      args=()
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          -h|--help) usage; exit 0 ;;
+          --vessels)
+            [ $# -ge 2 ] || { usage >&2; exit 2; }
+            # Godot runs from the game's own folder: make the path absolute first.
+            args+=(--vessels "$(realpath -m -- "$2")"); shift 2 ;;
+          *) echo "marisim: unknown argument: $1" >&2; usage >&2; exit 2 ;;
+        esac
+      done
+      # The sky model's data (103 MB) is fetched here, once, and not by the Nix build: if the
+      # download fails the game still starts, with the fixed panorama.
+      sky="''${XDG_DATA_HOME:-$HOME/.local/share}/marisim/sky/PragueSkyModelGround.dat"
+      if [ ! -e "''${MARISIM_SKY_DATASET:-$sky}" ]; then
+        echo "marisim: downloading the sky data (103 MB, first start only)..."
+        mkdir -p "$(dirname -- "$sky")"
+        if curl -fL --connect-timeout 15 --progress-bar -o "$sky.part" '${skyUrl}' \
+            && echo "${skySha256}  $sky.part" | sha256sum --check --status; then
+          mv "$sky.part" "$sky"
+        else
+          rm -f "$sky.part"
+          echo "marisim: no sky data this time; starting with the fixed sky" >&2
+        fi
+      fi
+      exec godot4 --path ${gameData}/share/marisim "res://scenes/$scene.tscn" -- "''${args[@]}"
+    '';
+  };
+
   # marisim-vessel: vessel pack checker / initialiser (tools/vessel_tool.gd), headless.
   vesselTool = pkgs.writeShellApplication {
     name = "marisim-vessel";
@@ -266,7 +383,12 @@ let
       echo "  vessel packs:  marisim-vessel list | check <pack> | init <model.glb>"
     '';
   };
+
+  # Performance benchmarks (nix/bench.nix).
+  benches = import ./bench.nix { inherit pkgs godot gameData; };
 in
 {
-  inherit native nativeTests smoke smokeDev vesselTool shell godot skyDataset;
+  inherit native nativeTests game gameData smoke smokeDev vesselTool shell godot skyDataset;
+  inherit (benches) benchCounts benchCheck mkBench;
+  bench = benches.mkBench "local";
 }

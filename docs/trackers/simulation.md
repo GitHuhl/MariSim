@@ -86,7 +86,7 @@ This order is a recommendation, not a decision, and starts after the architectur
 
 | Aspect | Status | What the simulation does today | What is missing |
 | --- | --- | --- | --- |
-| Sun, moon and stars | Solid | Real positions for the date, time and place, with physically based daylight and moonlight | Planets and the Milky Way |
+| Sun, moon and stars | Solid | Real positions for the date, time and place, with physically based daylight and moonlight; [accuracy](../design/sky.md#accuracy) | For celestial navigation: a sky that follows the ship's position, refraction for stars, planets and a sextant. Also the Milky Way |
 | Wind | Basic | One speed and direction everywhere, set by hand | Gusts, shifts, and wind that differs from place to place |
 | Changing weather | Missing | Seven presets and sliders that apply at once | Weather that builds, passes and moves the sea with it |
 | Clouds, rain and storms | Missing | The sky is always clear. | Clouds, rain, squalls, lightning |
