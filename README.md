@@ -21,20 +21,17 @@ These are frames from the game on the High lighting preset, with the fixed panor
 
 ## Try it
 
-Starting the game with a single `nix run` is [in progress](docs/trackers/features.md#getting-and-starting-the-game).
-For now it takes a clone and a short build.
-
-You need Linux on x86_64, [Nix](https://nixos.org/download/) and a GPU with Vulkan. Everything
-else comes from Nix.
+You need Linux on x86_64, [Nix](https://nixos.org/download/) with flakes enabled, and a GPU with
+Vulkan. Everything else comes from Nix.
 
 ```sh
-git clone https://github.com/GitHuhl/MariSim && cd MariSim
-nix-shell                      # toolchain; the first time also downloads a 103 MB sky dataset
-(cd native && scons)           # build the C++ library
-godot4 --path . --import       # once, and again after assets change
-godot4 --path . res://scenes/harbour_slice.tscn    # the harbour
-godot4 --path . res://scenes/open_ocean.tscn       # the open sea, with any ship you have added
+nix run github:GitHuhl/MariSim             # the harbour
+nix run github:GitHuhl/MariSim -- ocean    # the open sea, with any ship you have added
 ```
+
+The first start builds the game, which takes a few minutes, and downloads 103 MB of sky data. If that
+download fails, the game starts with a fixed panorama sky instead. Without flakes, or to change the
+code, see [Building and testing](docs/BUILDING.md).
 
 In the harbour an autopilot sails first; press **P** to take over. **W/S** is the engine, **A/D**
 the helm, **1/2/3** the outside, bridge and on-foot views, **F1** the settings.

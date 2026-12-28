@@ -14,7 +14,8 @@ change with it.
 
 ## Quick start
 
-Build MariSim and import its assets once first ([Try it](../README.md#try-it)). Then, from its folder:
+The ship checker still needs a [built clone](BUILDING.md#inside-the-shell) with its assets imported. From
+its folder:
 
 ```sh
 nix-shell
@@ -58,7 +59,7 @@ MariSim looks in these folders. If two ships have the same `id`, the later one w
 1. `vessels/` in the MariSim folder: the built-in ship
 2. `~/.local/share/marisim/vessels/` (or `$XDG_DATA_HOME/marisim/vessels/`): yours
 3. A folder given with `--vessels <dir>`, for example
-   `godot4 --path . res://scenes/open_ocean.tscn -- --vessels ~/my_ships`
+   `nix run github:GitHuhl/MariSim -- ocean --vessels ~/my_ships`
 
 ```
 my_ship/

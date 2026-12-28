@@ -15,7 +15,7 @@ What the program offers players, ship makers and developers. How realistic the s
 | Area | Working | Partial | In progress | Proposed | Planned | Idea |
 | --- | --- | --- | --- | --- | --- | --- |
 | Playing | 4 | 2 | 0 | 1 | 1 | 0 |
-| Getting and starting the game | 0 | 1 | 1 | 1 | 0 | 0 |
+| Getting and starting the game | 1 | 1 | 0 | 1 | 0 | 0 |
 | User vessels and environments | 6 | 2 | 1 | 8 | 0 | 0 |
 | Picture | 8 | 0 | 0 | 0 | 0 | 1 |
 | Code and tools | 3 | 1 | 1 | 1 | 0 | 0 |
@@ -37,8 +37,8 @@ What the program offers players, ship makers and developers. How realistic the s
 
 | Feature | Status | Today | Still missing |
 | --- | --- | --- | --- |
-| Playing from source | Partial | `nix-shell`, a compile, then a scene started by its path | One command |
-| `nix run` starts the game | In progress | `nix run` only runs the smoke test | An app for the game and one for the vessel tool |
+| Playing from source | Working | `nix-shell`, a compile, then a scene started by its path | |
+| `nix run` starts the game | Partial | Starts the harbour or the open sea from GitHub, no clone. Checked on software rendering | A check on a real graphics card and of the sky download; an app for the vessel tool |
 | Start screen | Proposed | None | Choose a ship and an environment, then sail |
 
 ## User vessels and environments
