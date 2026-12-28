@@ -11,6 +11,8 @@ class_name HarbourPilot extends RefCounted
 
 enum Phase { MOORED, LET_GO, TRANSIT, APPROACH, BERTH, MAKE_FAST, DONE }
 
+const HOLD_OFF := 20.0 ## m between the hull and the quay while the tugs line her up
+
 var sim : SimWorld
 var ship := -1
 var harbour : HarbourData
@@ -30,6 +32,7 @@ var waypoint := 0
 var leg_start := Vector2.ZERO
 var turn_radius := 90.0 ## m: start the next leg this far before a waypoint (about her turning radius)
 var arrive_heading := 0.0 ## berth heading she comes alongside on (either way along the quay)
+var lined_up := false ## BERTH: abreast of the berth and parallel to it, so the tugs may push her in
 var events : Array[String] = []
 var max_contact := 0.0
 
@@ -120,9 +123,9 @@ func _steer(target_heading : float, gain := 2.5) -> float:
 	var r : float = sim.get_body_state(ship).get("yaw_rate_deg", 0.0) * PI / 180.0
 	return clampf(gain * err - 12.0 * r, -1.0, 1.0)
 
-func _engine_for_speed(target : float) -> float:
+func _engine_for_speed(target : float, gain := 0.35) -> float:
 	# Proportional on surge speed around a rough steady-state map (throttle ~ speed / 6.5).
-	return clampf(target / 6.5 + 0.35 * (target - surge()), -1.0, 1.0)
+	return clampf(target / 6.5 + gain * (target - surge()), -1.0, 1.0)
 
 # Line-of-sight path following: steer for a point `lookahead` m down the leg from a -> b,
 # which brings her back onto the line when she's been set off it.
@@ -207,30 +210,43 @@ func update(dt : float) -> void:
 					_enter(Phase.APPROACH)
 		Phase.APPROACH:
 			# Run in along a line 35 m off the berth, on the berth heading, no faster than she can
-			# stop in the distance left (sqrt(2 a d), a = 0.012 m/s^2), stopping abreast of it.
+			# stop in the distance left (sqrt(2 a d), a = 0.006 m/s^2), stopping abreast of it.
 			var h := arrive_heading
 			var dir := Vector2(cos(h), sin(h))
 			var target := alongside_point(35.0)
 			var along := (target - position()).dot(dir)
-			var speed := signf(along) * minf(1.5, sqrt(2.0 * 0.012 * absf(along)))
+			var speed := signf(along) * minf(1.5, sqrt(2.0 * 0.006 * absf(along)))
 			sim.set_body_controls(ship, _engine_for_speed(speed), _steer(_follow(target - dir * 400.0, target, length)))
-			if absf(along) < 6.0 and absf(surge()) < 0.25:
+			# Hand her to the tugs as soon as she has lost her way abreast of the berth, or a little
+			# past it. She doesn't steer at this speed, so backing up to the mark on the engine
+			# alone takes her wherever her stern points, which can be into the quay.
+			if along < 6.0 and absf(surge()) < 0.25:
 				sim.set_body_controls(ship, 0.0, 0.0)
+				lined_up = false
 				_enter(Phase.BERTH)
 		Phase.BERTH:
-			# Tugs push her alongside: PD on the gap, differential for the heading; the engine
-			# holds her position along the berth.
+			# The tugs hold her off while they swing her parallel to the quay and the engine brings
+			# her abreast of the berth; then they push her alongside. PD on the gap, differential for
+			# the heading.
 			var g := gap()
 			var lateral := velocity().dot(n) # + away from the quay
 			var yaw := wrapf(arrive_heading - heading(), -PI, PI)
 			var r : float = sim.get_body_state(ship).get("yaw_rate_deg", 0.0) * PI / 180.0
-			# Close at no more than ~0.3 m/s, easing to 0.1 m/s near the fenders.
-			var close := clampf(0.02 * g, 0.1, 0.3)
-			var push := clampf(0.1 + 1.0 * (close + lateral), 0.0, 0.6)
-			_tug_pair(push, clampf(2.0 * yaw - 40.0 * r, -0.3, 0.3), away + PI)
 			var mid : Vector2 = 0.5 * (berth.a + berth.b)
 			var off := (mid - position()).dot(Vector2(cos(arrive_heading), sin(arrive_heading)))
-			sim.set_body_controls(ship, _engine_for_speed(clampf(0.05 * off, -0.4, 0.4)), 0.0)
+			if not lined_up and absf(yaw) < 0.05 and absf(off) < 3.0 and absf(surge()) < 0.15:
+				lined_up = true
+			var push := 0.0
+			if lined_up:
+				# Close at no more than ~0.3 m/s, easing to 0.1 m/s near the fenders.
+				var close := clampf(0.02 * g, 0.1, 0.3)
+				push = clampf(0.1 + 1.0 * (close + lateral), 0.0, 0.6)
+			else:
+				push = clampf(clampf(0.02 * (g - HOLD_OFF), -0.3, 0.3) + lateral, -0.6, 0.6)
+			_tug_pair(push, clampf(2.0 * yaw - 40.0 * r, -0.3, 0.3), away + PI)
+			# Along the berth on the engine, but only once she points along it.
+			var ahead := clampf(0.05 * off, -0.4, 0.4) if absf(yaw) < 0.2 else 0.0
+			sim.set_body_controls(ship, _engine_for_speed(ahead, 1.0), 0.0)
 			if g < 0.6 and absf(lateral) < 0.1:
 				_enter(Phase.MAKE_FAST)
 		Phase.MAKE_FAST:
