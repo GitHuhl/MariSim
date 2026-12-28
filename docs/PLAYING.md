@@ -1,13 +1,17 @@
 # Playing
 
-Set up and build first: see [Try it](../README.md#try-it). There is no start screen yet, so each
-scene is started by its path from inside `nix-shell`.
+There is no start screen yet, so you choose the scene when you start the game.
 
 | Scene | Command | What it is |
 | --- | --- | --- |
-| Harbour | `godot4 --path . res://scenes/harbour_slice.tscn` | The demo coaster, moored in a fictional harbour with two tugs. The autopilot takes her to sea and back to her berth, or you do. |
-| Open ocean | `godot4 --path . res://scenes/open_ocean.tscn` | One ship at sea, any ship you have installed. For trying handling, seakeeping and weather. |
-| Ocean viewer | `godot4 --path .` | Only the water, with a free camera and its tuning panel. No ship. |
+| Harbour | `nix run github:GitHuhl/MariSim` | The demo coaster, moored in a fictional harbour with two tugs. The autopilot takes her to sea and back to her berth, or you do. |
+| Open ocean | `nix run github:GitHuhl/MariSim -- ocean` | One ship at sea, any ship you have installed. For trying handling, seakeeping and weather. |
+| Ocean viewer | `godot4 --path .`, in a [built clone](BUILDING.md) | Only the water, with a free camera and its tuning panel. No ship. |
+
+Add `--vessels <folder>` (after `--`) to look for ships in another folder too. Without flakes, run
+`nix-build -A game` in a clone and start `./result/bin/marisim`, with the same options. From inside
+`nix-shell`, start a scene with `godot4 --path . res://scenes/harbour_slice.tscn` or
+`res://scenes/open_ocean.tscn`.
 
 ## Controls
 
@@ -89,8 +93,8 @@ that time and place. You can switch back to a fixed panorama.
 
 ## If something goes wrong
 
-- **The sky is a fixed panorama.** The sky dataset wasn't found. Start the game from `nix-shell`,
-  or put `PragueSkyModelGround.dat` in `~/.local/share/marisim/sky/`.
+- **The sky is a fixed panorama.** The sky data couldn't be downloaded. The game tries again at
+  every start. You can also put `PragueSkyModelGround.dat` in `~/.local/share/marisim/sky/` yourself.
 - **It's slow.** Try the Low lighting preset. The ship-wave grid and the ocean itself are the two
   biggest costs; see [Frame cost](design/rendering.md#frame-cost).
 - **Anything else** may already be in [Known problems](trackers/known-problems.md).

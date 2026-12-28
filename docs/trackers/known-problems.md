@@ -32,13 +32,6 @@ In a gale, a ship 300 m away visibly hangs in the air.
 The shader flattens waves in water shallower than 6 m. The ship still rides them at full height. The
 demo basin is 9 m deep, so this should show only near the beach and shoals.
 
-### Half of a hull can be invisible
-
-*Seen. Fix in progress.*
-
-Hull plating is drawn from one side only, so on open models you see straight through the far side.
-Until it is fixed, see [Common problems](../VESSELS.md#common-problems).
-
 ### Short waves jitter after about a day
 
 *Read.*
@@ -121,7 +114,8 @@ Godot hasn't scanned the project yet. Run `godot4 --path . --import` once first.
 *Seen.*
 
 `nix-shell`, the unit tests and the smoke test all download it. Where Google Drive is blocked, none of
-them work, although only the sky needs the file.
+them work, although only the sky needs the file. The game itself starts without it, with the fixed
+panorama.
 [Building](../BUILDING.md#the-sky-dataset) has a way round it.
 
 ### Licences to settle before a release

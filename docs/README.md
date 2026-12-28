@@ -16,6 +16,7 @@
 
 - [Vision](VISION.md): goals, scope and decisions
 - [Building and testing](BUILDING.md): Nix commands, tests, the smoke test
+- [Performance benchmarks](BENCHMARKS.md): catching changes that make it slower
 - [Architecture](ARCHITECTURE.md): how the program is put together today
 - [Design notes](design/README.md): how each part works, and what it was checked against
 - [Third-party code and data](THIRD_PARTY.md): licences, and changes to imported code
