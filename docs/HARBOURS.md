@@ -1,37 +1,62 @@
 # Harbours
 
-A harbour is a GeoJSON file (WGS84 longitude/latitude, `FeatureCollection`), so a real port can
-come straight from an OpenStreetMap export (e.g. overpass-turbo → Export → GeoJSON) with a few
-MariSim properties added. `HarbourData.load_file()` (`assets/harbour/harbour_data.gd`) reads it
-into a `WakeObstacles` field (ship waves, wave particles, contact physics) plus the berths,
-bollards and routes the harbour work needs. The built-in example is
-`harbours/demo/harbour.geojson` — a **fictional** port (placed in the open South Atlantic so it
-can't be mistaken for a real one).
+A harbour is one GeoJSON file: a map with longitude and latitude. It can be drawn by hand or
+exported from OpenStreetMap (for example overpass-turbo, *Export > GeoJSON*), with a few MariSim
+properties added.
 
-Data from OpenStreetMap is © OpenStreetMap contributors, ODbL: keep the `attribution` property
-and credit it wherever the harbour is distributed.
+The built-in one, [`harbours/demo/harbour.geojson`](../harbours/demo/harbour.geojson), is
+**fictional** and placed in the open South Atlantic so that nobody takes it for a real port.
 
-## Features
+**Using your own:** the game can't choose a harbour yet. The harbour scene always loads the demo
+file, set by `HARBOUR` at the top of `scenes/harbour_slice.gd`. The autopilot there expects a berth
+named `berth 1`, a route named `sea trial`, and bollards near the berth.
 
-The kind comes from `marisim:kind` or, failing that, from the usual OSM tags:
+## Features on the map
 
-| Kind | Geometry | OSM tags | Effect |
+MariSim reads the kind from the `marisim:kind` property or, without one, from the usual
+OpenStreetMap tags. Features of any other kind are ignored.
+
+| Kind | Geometry | OpenStreetMap tags | Effect |
 | --- | --- | --- | --- |
-| `land` | Polygon | `natural=coastline` (closed), `place=island`/`islet`, `landuse=*` | solid (rock) |
-| `quay` | Polygon, or LineString buffered by `width` (m, default 8) | `man_made=quay`, `pier` | solid; reflects waves; ships lie on rubber fenders |
-| `breakwater` | Polygon or LineString (`width`, default 12) | `man_made=breakwater`, `groyne` | rubble: absorbs most wave energy |
-| `beach` | Polygon | `natural=beach` | sand: absorbs waves, surf; the seabed shoals over `slope_run` m to `slope_depth` m |
-| `rock` | Polygon | `natural=bare_rock`, `reef` | solid; partly reflects |
-| `basin` | Polygon | — | dredged water: `depth` (m) |
-| `bollard` | Point | — | mooring point (`name`, `height` above water) |
-| `berth` | LineString, 2 points along the quay face | — | `name`, `side` = `port`/`starboard` alongside |
-| `route` | LineString | — | `name`: pilot waypoints out and back to a berth |
+| `land` | Polygon | `natural=coastline` (closed), `place=island` or `islet`, any `landuse` | Solid |
+| `quay` | Polygon or line | `man_made=quay`, `pier` | Solid, reflects waves. Ships lie on rubber fenders. |
+| `breakwater` | Polygon or line | `man_made=breakwater`, `groyne` | Rubble: absorbs most wave energy |
+| `beach` | Polygon | `natural=beach` | Sand: absorbs waves, with surf. The seabed slopes down from it. |
+| `rock` | Polygon | `natural=bare_rock`, `reef` | Solid, partly reflects |
+| `basin` | Polygon | | Dredged water |
+| `bollard` | Point | | Mooring point |
+| `berth` | Line along the quay face | | Where a ship lies |
+| `route` | Line | | Waypoints for the autopilot, out and back to a berth |
 
-Solids take `height` (m above the water). Collection `properties`: `name`, `attribution`,
-`marisim:depth` (open-water depth, m), `marisim:cell` (raster size, m; 1–2 m suits harbours),
-`marisim:origin` (`[lon, lat]` projection reference).
+"Absorbs" and "reflects" apply to waves made by ships. Wind waves only
+[flatten in shallow water](trackers/known-problems.md#ship-and-water-disagree-in-shallow-water).
 
-Coastlines: OSM's `natural=coastline` ways are open lines (land on the left); use closed rings or
-land polygons (e.g. the OSM land polygons dataset, clipped to the area). Bathymetry beyond basins
-and beaches is the open depth; GEBCO grids are too coarse (~450 m) for harbours, so depths come
-from charts (`seamark:depth` or dredged basin depths) for now.
+## Properties of a feature
+
+| Property | On | Meaning | Default |
+| --- | --- | --- | --- |
+| `name` | bollard, berth, route | Its name | Numbered |
+| `height` | solids, bollard | Metres above the water | 2.5 (beach 1.0) |
+| `width` | quay or breakwater drawn as a line | Metres | 8 (breakwater 12) |
+| `depth` | basin | Metres | The open-water depth |
+| `slope_run`, `slope_depth` | beach | The seabed reaches this depth after this run, m. The first beach's values apply to all. | 40, 5 |
+| `side` | berth | Which side lies alongside: `port` or `starboard` | `port` |
+
+## Properties of the whole file
+
+| Property | Meaning | Default |
+| --- | --- | --- |
+| `name`, `attribution` | Name, and credit for the map data | |
+| `marisim:depth` | Depth outside basins and beaches, m | 15 |
+| `marisim:cell` | Size of a map cell, m. 1 to 2 suits a harbour. | 1 |
+| `marisim:origin` | `[longitude, latitude]` used as the centre of the projection | First coordinate |
+
+## Using real map data
+
+- OpenStreetMap data is © OpenStreetMap contributors, under the ODbL. Fill in `attribution` and
+  credit them wherever the harbour is shared.
+- OpenStreetMap coastlines are open lines with land on the left. MariSim needs closed shapes, so use
+  the OSM land polygons dataset clipped to your area, or close them by hand.
+- Depths have to be entered from charts, as basins. The free worldwide GEBCO grid is too coarse for a
+  harbour, at about 450 m.
+- No real port has been tried yet.
