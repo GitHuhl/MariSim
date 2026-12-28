@@ -44,6 +44,9 @@ jobs:
           - name: Rendered scenes
             build: gameTests.scenes
             minutes: 180
+          - name: Benchmarks
+            build: benchCheck
+            minutes: 15
     steps:
       - uses: actions/checkout@v6
       - uses: cachix/install-nix-action@v31

@@ -84,6 +84,6 @@ environments/<id>/   environment.toml, map.geojson (harbours only), thumbnail.pn
 | Unit tests | Working | Four C++ programs without Godot | |
 | Smoke test without a GPU | Working | Renders every scene in software | |
 | Code usable outside Godot | Partial | The sea, ship physics and sky maths are | [Ship and harbour loading, autopilot, weather, shaders](../ARCHITECTURE.md#what-depends-on-godot) |
-| [Performance benchmarks](../BENCHMARKS.md) | Partial | A repeatable check of the C++ core, and `nix run .#bench` for the graphics | Results from a real graphics card; the check running on every push |
+| [Performance benchmarks](../BENCHMARKS.md) | Partial | A repeatable check of the C++ core on every push, and `nix run .#bench` for the graphics | Results from a real graphics card |
 | Architecture review | In progress | | |
-| Tests on every push | Working | Unit tests, game tests and rendered scenes run on GitHub ([Building](../BUILDING.md#on-github)) | |
+| Tests on every push | Working | Unit tests, game tests, rendered scenes and benchmarks run on GitHub ([Building](../BUILDING.md#on-github)) | |

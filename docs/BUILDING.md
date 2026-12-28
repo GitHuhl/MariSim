@@ -107,6 +107,7 @@ sky dataset, so the sky's own tests aren't included.
 | `nix-build -A nativeTests.withoutSky` | The unit tests, except the sky model's |
 | `nix-build -A gameTests.quick` | The checks above that render nothing, or only a few frames |
 | `nix-build -A gameTests.scenes` | The rendered test scenes |
+| `nix-build -A benchCheck` | The [speed check](BENCHMARKS.md) of the C++ core |
 
 Each test in `nix/game-tests.nix` is a build of its own, for example `nix-build -A gameTests.harbour`,
 with its output in `result/log`. The workflow is `.github/workflows/checks.yml`.
