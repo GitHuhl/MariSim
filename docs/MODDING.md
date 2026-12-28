@@ -193,6 +193,9 @@ them visually instead of typing coordinates:
 Animations inside the glTF (cranes, ramps, radar) are played through the same names. LODs:
 `<mesh>_LOD1`, `_LOD2` siblings.
 
+Every surface is drawn from both sides, whatever the glTF material's `doubleSided` says, so open
+hulls, thin plating and faces wound the wrong way don't disappear from one side.
+
 Names are matched case-insensitively. Hidden objects (`physics_hull*` and the other collision
 patterns, `walk_collision*`) are removed from the rendered scene when the pack loads; they can
 use any material. Empties (`camera_bridge`, `spawn_crew`) carry only a position and
