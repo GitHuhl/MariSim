@@ -22,13 +22,26 @@ code builds the same waves again:
 - **Height at a point.** FFT waves also move water sideways, so the height at (x, z) is found by
   Newton iteration, with fixed-point steps where the surface nearly folds. Five iterations leave at
   most 0.014 mm.
+- **Near the shore.** Waves are scaled by a smooth ramp from full height at 6 m of water to nothing on
+  land, in the physics sea (`ShoreFade`) and in the water shader alike.
+- **Any resolution.** The pattern depends on the wave, not on the map size, so `map_size` is purely a
+  graphics setting. Every size shows the waves of the 1024 map.
 - **Far from the origin.** Coordinates are wrapped into each tile in double precision first.
 
 Checked: within 0.04 % RMS and 4 mm of the GPU texture, compared texel by texel in the smoke test.
+`tests/surface_sync.tscn` also draws the water's height and compares it with the physics sea: 0.10 m
+RMS apart at 100 m from the camera, 0.21 m at 300 m and 0.51 m at 700 m in a gale, which is under
+about a pixel at 1080p each time.
 Two instances give bit-identical results. The same result on another machine also needs the same
 maths library, which the pinned Nix toolchain provides.
 
 Cost: about 0.5 ms per physics step for the whole sea, shared by all ships, and 1 µs per height.
+
+## In step with the ships
+
+Each frame, every wave layer that moves the surface is computed for the frame's render time
+(`water.set_wave_time(sim.get_render_time())`), so water and ships always show the same moment. Layers
+that only add ripples keep to `updates_per_second` (50) to save graphics time.
 
 ## Out to the horizon
 
@@ -36,9 +49,9 @@ The detailed water mesh is 512 m across and follows the camera. `horizon_mesh.gd
 it out to 15 km, whose spacing grows with distance. They are stitched to the inner mesh without
 gaps. Fog runs from 1.5 to 12 km and the camera sees 20 km.
 
-Wave height is faded out beyond 150 m from the camera, where the mesh gets too coarse for it. The
-physics doesn't do this, which is
-[a known problem](../trackers/known-problems.md#distant-ships-dont-sit-in-the-water).
+Waves keep their full height out to 800 m from the camera, the furthest the orbit view zooms out, and
+are gone at 1200 m. Up to there the rings are finer (spacing 1/64 of the distance, then 1/24). They
+still round crests off a little: at 700 m about 14 % of the height is lost.
 
 ## Weather
 

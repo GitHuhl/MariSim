@@ -19,7 +19,9 @@
 #include "turbulence_source.h"
 #include "wake.h"
 
+#include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace marisim::physics {
@@ -134,6 +136,7 @@ public:
 	int add_ocean_cascade(const ocean::CascadeParams &params, double time_offset);
 	// Remove every cascade (flat water) so a new sea state can be added at the current time.
 	void clear_ocean_cascades();
+	// Surface height of the sea as last evaluated (at the start of the last step).
 	double ocean_height(double x, double z) const;
 	const std::vector<double> &ocean_time_offsets() const { return time_offsets; }
 
@@ -155,11 +158,19 @@ public:
 
 	// One fixed step.
 	void step();
-	// Real-time driver: accumulates `elapsed` and runs whole steps (at most max_steps; the
-	// rest of a long stall is dropped). Returns the number of steps run.
-	int advance(double elapsed, int max_steps = 32);
-	// Fraction of a step the accumulator holds, for interpolating render transforms.
-	double interpolation_alpha() const { return accumulator / dt; }
+	// Real-time driver: accumulates `elapsed` and runs whole steps (at most max_steps, 0 = no
+	// limit; the rest of a long stall is dropped). `before` and `after` run around every step
+	// (orders to the ships; things that follow the physics). Returns the number of steps run.
+	using StepCallback = std::function<void(double dt)>;
+	int advance(double elapsed, int max_steps = 32, const StepCallback &before = {}, const StepCallback &after = {});
+	// The one moment everything is drawn at: poses are interpolated by interpolation_alpha()
+	// between the last two steps, which is the state at render_time(). Waves, spray and wakes
+	// must be drawn at render_time() too, never at time(). After advance() it lags time() by up
+	// to a step; after a bare step(), and inside advance()'s callbacks, it is time() itself.
+	double interpolation_alpha() const { return alpha; }
+	double render_time() const { return std::max(0.0, time() - dt * (1.0 - alpha)); }
+	// Hull-frame origin and orientation of body i at render_time() (world).
+	void render_pose(int i, Vec3 &hull_origin, Quat &orientation) const;
 
 	// Floating origin: render-space position = world position - origin.
 	Vec3 origin;
@@ -173,6 +184,7 @@ public:
 	ocean::WaveParticleField &far_waves() { return particles; }
 	const ocean::WaveParticleField &far_waves() const { return particles; }
 	double far_wave_interval = 0.5;
+	// They also flatten the sea in the shallows (ocean::ShoreFade).
 	const ocean::ObstacleField *obstacles = nullptr;
 	// Weather the ships feel besides the waves: true wind (velocity the air moves with, world,
 	// m/s, 10 m up) and the sea's significant wave height (m) and travel direction (unit,
@@ -199,6 +211,7 @@ private:
 	double dt = 1.0 / 120.0;
 	int64_t steps = 0;
 	double accumulator = 0.0;
+	double alpha = 1.0;
 	ocean::WaveField waves;
 	std::vector<double> time_offsets;
 	std::vector<double> cascade_times;

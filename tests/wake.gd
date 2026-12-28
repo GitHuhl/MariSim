@@ -58,7 +58,7 @@ func _ready() -> void:
 	camera.look_at_from_position(t.origin + fwd * 25.0 + right * 55.0 + Vector3(0, 28, 0), t.origin - fwd * 170.0)
 
 func _sync() -> void:
-	water.set_wave_time(sim.get_time())
+	water.set_wave_time(sim.get_render_time())
 	ship.transform = sim.get_body_transform(ship_id)
 	wake.update()
 

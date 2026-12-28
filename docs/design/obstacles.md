@@ -28,8 +28,7 @@ shore decides what happens to an arriving wave.
   absorbs it.
 
 Wind waves aren't part of this solver. The water shader flattens them in water shallower than 6 m and
-draws surf on absorbing shores, but the ship doesn't feel the flattening: see
-[Known problems](../trackers/known-problems.md#ship-and-water-disagree-in-shallow-water).
+draws surf on absorbing shores, and the [physics sea](ocean.md#the-physics-sea) flattens the same way.
 
 ## Checks
 

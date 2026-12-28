@@ -121,11 +121,10 @@ void test_grid_sampling() {
 
 		// Grid nodes are exact (up to FFT rounding).
 		double node_err = 0.0, node_sig = 0.0;
-		const double half_texel = 0.5 * c.params().tile_length_x / c.params().map_size;
 		for (int a = 0; a < c.grid_size(); a += 3) {
 			for (int b = 0; b < c.grid_size(); b += 5) {
-				const double x = a * c.params().tile_length_x / c.grid_size() + half_texel;
-				const double z = b * c.params().tile_length_y / c.grid_size() + half_texel;
+				const double x = a * c.params().tile_length_x / c.grid_size();
+				const double z = b * c.params().tile_length_y / c.grid_size();
 				node_err = std::max(node_err, std::abs(c.sample(x, z).y - c.sample_exact(x, z).y));
 				node_sig = std::max(node_sig, std::abs(c.sample_exact(x, z).y));
 			}
@@ -249,7 +248,64 @@ void report_cost() {
 
 } // namespace
 
+// The wave pattern belongs to the seed and the sea state, not to the resolution (a graphics
+// setting on the GPU side): ships must feel the same sea whatever it is.
+void test_map_size_independence() {
+	double worst = 0.0;
+	for (int size : { 128, 256, 512 }) {
+		WaveField a, b;
+		CascadeParams p = main_cascade();
+		a.add_cascade(p);
+		p.map_size = size;
+		b.add_cascade(p);
+		a.evaluate({ 120.0 });
+		b.evaluate({ 120.0 });
+		for (int i = 0; i < 200; ++i) {
+			worst = std::max(worst, std::abs(a.height(3.7 * i, -2.9 * i) - b.height(3.7 * i, -2.9 * i)));
+		}
+	}
+	check(worst < 1e-9, "same waves at map sizes 128, 256, 512 and 1024 (m)", worst, 1e-9);
+}
+
+// The sea flattens in water shallower than ShoreFade::wave_depth, like the rendered one.
+void test_shore_fade() {
+	WaveField open = main_scene_field(), shore = main_scene_field();
+	ObstacleField f;
+	f.init(-100.0, -100.0, 2.0, 100, 100, 14.0);
+	f.add_polygon({ 20, -100, 100, -100, 100, 100, 20, 100 }, 3, 1.0); // beach east of x = 20
+	f.finalize();
+	f.slope_shore(3, 60.0, 9.0);
+	shore.set_shore(&f);
+	const std::vector<double> t = { 120.0, 120.0 + M_PI, 120.0 + 2 * M_PI };
+	open.evaluate(t);
+	shore.evaluate(t);
+	double land = 0.0, off = 0.0, grad = 0.0, residual = 0.0, formula = 0.0;
+	for (int i = 0; i < 180; ++i) {
+		const double z = -90.0 + i;
+		land = std::max(land, std::abs(shore.height(60.0, z)));
+		off = std::max(off, std::abs(shore.height(-300.0, z) - open.height(-300.0, z)));
+		const double x = -40.0 + 0.3 * i;
+		double r;
+		shore.height(x, z, 8, &r);
+		residual = std::max(residual, r);
+		const double depth = f.sample(x, z).depth, s = std::clamp(depth / 6.0, 0.0, 1.0);
+		formula = std::max(formula, std::abs(shore.displacement(x, z).y - open.displacement(x, z).y * s * s * (3 - 2 * s)));
+		Vec3d d, dx, dz;
+		shore.displacement_with_gradient(x + 0.21, z + 0.13, d, dx, dz);
+		const double e = 1e-5;
+		grad = std::max(grad, std::abs((shore.displacement(x + 0.21 + e, z + 0.13).y - shore.displacement(x + 0.21 - e, z + 0.13).y) / (2 * e) - dx.y));
+		grad = std::max(grad, std::abs((shore.displacement(x + 0.21, z + 0.13 + e).y - shore.displacement(x + 0.21, z + 0.13 - e).y) / (2 * e) - dz.y));
+	}
+	check(land == 0.0, "no waves on land (m)", land, 0.0);
+	check(off == 0.0, "open sea unchanged by a distant shore (m)", off, 0.0);
+	check(formula < 1e-6, "shallows: displacement x smoothstep(0, 6 m, depth), as water.gdshader (m)", formula, 1e-6);
+	check(grad < 1e-4, "shallows: analytic gradient vs finite differences", grad, 1e-4);
+	check(residual < 1e-2, "shallows: height inversion residual, max (m)", residual, 1e-2);
+}
+
 int main() {
+	test_map_size_independence();
+	test_shore_fade();
 	test_fft_matches_dft();
 	test_spectrum_basics();
 	test_grid_sampling();

@@ -39,8 +39,12 @@ Anything not listed is as imported. Record new changes here.
 **Following the physics**
 
 - `wave_cascade_parameters.gd` gains `time_offset`. `water.gd` gains `set_wave_time()` and
-  `set_origin_offset()`. `wave_generator.gd`'s `update()` takes `advance_time`. `water.gdshader` and
-  `sea_spray_particle.gdshader` add `map_offsets` to their texture coordinates.
+  `set_origin_offset()`. `water.gdshader` and `sea_spray_particle.gdshader` add `map_offsets` to their
+  texture coordinates.
+- `water.gd` and `wave_generator.gd` (`update_now()`): with a physics clock, every layer that moves the
+  surface is updated every frame, together. Without one, updates are spread over frames as before.
+- `spectrum_compute.glsl`: the random numbers belong to the wave instead of the texel, so all map sizes
+  show the same waves. The 1024 map's waves are the same as before, moved by half a texel (4 cm).
 - `wave_generator.gd`: the displacement texture can be read back, for the tests.
 
 **Additions to `water.gdshader`.** Each leaves the picture as it was while its input isn't set.
@@ -54,6 +58,8 @@ Anything not listed is as imported. Record new changes here.
 
 - `water.gdshader`: reflections take the light's colour and strength. Before, every light glinted like a
   white sun. The water now receives shadows.
+- `water.gdshader`: waves keep their full height to 800 m from the camera (`displacement_fade`) instead
+  of fading from 150 m.
 - `water.gd`: a mesh out to the horizon (`horizon_mesh.gd`, `horizon_extent`).
 - `main.tscn`: fog from 1.5 to 12 km, and a camera that sees 20 km.
 

@@ -236,4 +236,20 @@ ObstacleSample ObstacleField::sample(double x, double z) const {
 	return s;
 }
 
+double ObstacleField::depth_with_gradient(double x, double z, double &dx, double &dz, bool &inside) const {
+	dx = dz = 0.0;
+	const double fx = (x - ox) / c - 0.5, fz = (z - oz) / c - 0.5;
+	inside = !(fx < -0.5 || fz < -0.5 || fx > w - 0.5 || fz > h - 0.5);
+	if (!inside) {
+		return open_depth;
+	}
+	const int i0 = std::clamp(int(std::floor(fx)), 0, w - 1), j0 = std::clamp(int(std::floor(fz)), 0, h - 1);
+	const int i1 = std::min(i0 + 1, w - 1), j1 = std::min(j0 + 1, h - 1);
+	const double tx = std::clamp(fx - i0, 0.0, 1.0), tz = std::clamp(fz - j0, 0.0, 1.0);
+	const double d00 = cell_depth(i0, j0), d10 = cell_depth(i1, j0), d01 = cell_depth(i0, j1), d11 = cell_depth(i1, j1);
+	dx = fx < 0.0 ? 0.0 : ((d10 - d00) * (1 - tz) + (d11 - d01) * tz) / c;
+	dz = fz < 0.0 ? 0.0 : ((d01 - d00) * (1 - tx) + (d11 - d10) * tx) / c;
+	return (d00 * (1 - tx) + d10 * tx) * (1 - tz) + (d01 * (1 - tx) + d11 * tx) * tz;
+}
+
 } // namespace marisim::ocean

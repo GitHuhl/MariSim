@@ -27,19 +27,18 @@ Of 45 aspects: 5 solid, 10 partial, 15 basic, 15 missing.
 
 This order is a recommendation, not a decision, and starts after the architecture review.
 
-1. **Waves near land.** In shallow water the ship rides waves that the picture has flattened, so the two disagree. See [Known problems](known-problems.md#ship-and-water-disagree-in-shallow-water).
-2. **Tides and currents.** The ship physics assumes still water. Every feature built on that assumption makes this harder to add later.
-3. **Lines and tugs you can work yourself.** The physics exists and only the controls are missing, so this is probably the cheapest gain.
-4. **Other ships, with collisions.** Traffic, radar and the collision rules all depend on it.
-5. **A real port with buoys and lights.** Navigation needs a place to navigate.
+1. **Tides and currents.** The ship physics assumes still water. Every feature built on that assumption makes this harder to add later.
+2. **Lines and tugs you can work yourself.** The physics exists and only the controls are missing, so this is probably the cheapest gain.
+3. **Other ships, with collisions.** Traffic, radar and the collision rules all depend on it.
+4. **A real port with buoys and lights.** Navigation needs a place to navigate.
 
 ## Sea and waves
 
 | Aspect | Status | What the simulation does today | What is missing |
 | --- | --- | --- | --- |
-| Wind waves | Partial | One sea drives both the picture and the ship. The two matched to 0.04 % when last measured. | The longest wave is 88 m, so a gale is short and steep. Height comes from a preset scale more than from the wind. |
+| Wind waves | Partial | One sea drives both the picture and the ship. The two match to 0.04 %, and are drawn at the same moment. | The longest wave is 88 m, so a gale is short and steep. Height comes from a preset scale more than from the wind. |
 | Long ocean swell | Basic | A swell setting stretches the crests of the existing waves. | Swell from distant storms, with its own height, length and direction |
-| Waves near land | Basic | The picture flattens the sea in water shallower than 6 m. | The ship still feels the full open-sea waves there. Breakwaters shelter nothing from the sea, and waves do not bend or steepen near shore. |
+| Waves near land | Basic | The sea flattens in water shallower than 6 m, in the picture and for the ship. | Breakwaters shelter nothing from the sea, and waves do not bend or steepen near shore. |
 | Tides | Missing | Mean water level is fixed. | Rise and fall, and depths that follow it |
 | Currents and tidal streams | Missing | The water stands still apart from a ship's own wash. | Set and drift on the ship, and a difference between speed through the water and over the ground |
 | Ship wake | Solid | Bow and stern waves, foam, slick and propeller wash, with wave angle and length checked against theory | Wave height is tuned by eye. Ships do not feel each other's wake. |
