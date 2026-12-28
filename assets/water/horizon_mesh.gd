@@ -3,8 +3,12 @@ class_name HorizonMesh
 ## square). Square rings whose vertex spacing grows with distance (constant angular detail),
 ## starting exactly on the clipmap's outer edge with its 4 m spacing so there are no cracks.
 ## Neighbouring rings with different vertex counts are stitched by walking both perimeters in
-## step, so the mesh is watertight. Rendered with the water material; displacement has faded
-## out long before the coarse rings, so only the shading normals matter there.
+## step, so the mesh is watertight. Rendered with the water material; the rings
+## stay fine enough to carry the waves out to FINE_EXTENT, where water.gdshader has faded the
+## displacement out (displacement_fade); beyond it only the shading normals matter.
+
+const FINE_EXTENT := 1200.0 ## m, = displacement_fade.y in water.gdshader
+const FINE_RATIO := 1.0 / 64.0 ## vertex spacing / distance up to there (12.5 m at 800 m)
 
 ## inner_half: half-size of the clipmap square (m); inner_segments: its vertices per side.
 static func build(inner_half := 256.0, inner_segments := 128, outer_half := 15000.0, spacing_ratio := 1.0 / 24.0) -> ArrayMesh:
@@ -13,7 +17,7 @@ static func build(inner_half := 256.0, inner_segments := 128, outer_half := 1500
 	var segments := inner_segments
 	rings.append([half, segments])
 	while half < outer_half:
-		var spacing := maxf(2.0 * inner_half / inner_segments, half * spacing_ratio)
+		var spacing := maxf(2.0 * inner_half / inner_segments, half * (FINE_RATIO if half < FINE_EXTENT else spacing_ratio))
 		half += spacing
 		segments = maxi(4, int(round(2.0 * half / spacing)))
 		rings.append([half, segments])

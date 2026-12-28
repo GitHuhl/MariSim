@@ -67,7 +67,7 @@ func _ready() -> void:
 	_sync()
 
 func _sync() -> void:
-	water.set_wave_time(sim.get_time())
+	water.set_wave_time(sim.get_render_time())
 	ship.transform = sim.get_body_transform(ship_id)
 	ship_waves.update()
 	spray.update(sim)

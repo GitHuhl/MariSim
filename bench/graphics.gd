@@ -1,0 +1,174 @@
+extends SceneTree
+## Graphics benchmark: the game's own scenes, on this machine's graphics card. Run it with
+## `nix run <flake>#bench` (nix/bench.nix), which passes --fixed-fps 60 --disable-vsync: every
+## frame then advances the game by exactly 1/60 s and is drawn as fast as the machine can, so
+## two runs draw the same frames and only the time they take differs.
+##
+## Per scene and lighting preset it reports the time of a whole frame, the graphics card's time
+## for the view itself, and the time in scripts and physics. It also times one wave layer
+## update on its own, and counts how many of them the game runs per simulated second: the two
+## multiplied are what the moving sea costs.
+##
+## Results go to the file after `--out`, one `name <tab> value <tab> unit` per line.
+## Other options (after `--`): --frames N, --warmup N, --level LOW|MEDIUM|HIGH,
+## --scene ocean|harbour|waves (waves: only the wave layer update).
+
+const FPS := 60.0 # simulated frames per second (--fixed-fps)
+const SIZE := Vector2i(1920, 1080) # rendered size, whatever the window manager does to the window
+const LAYER_BATCH := 8 # wave layer updates per timed batch
+const LAYER_SAMPLES := 30
+const SCENES := { "ocean": "res://scenes/open_ocean.tscn", "harbour": "res://scenes/harbour_slice.tscn" }
+
+var frames := 600
+var warmup := 120
+var out_path := ""
+var only_scene := ""
+var only_level := ""
+var lines := PackedStringArray()
+var layer_updates := 0
+
+## Notes when every other node has finished its _process: the time since the frame began is
+## what the game's scripts and physics took.
+class LastNode extends Node:
+	var finished := 0
+	func _init() -> void:
+		process_priority = 1 << 30
+	func _process(_delta : float) -> void:
+		finished = Time.get_ticks_usec()
+
+
+func _initialize() -> void:
+	_run()
+
+func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	for i in range(0, args.size() - 1, 2):
+		match args[i]:
+			"--out": out_path = args[i + 1]
+			"--frames": frames = int(args[i + 1])
+			"--warmup": warmup = int(args[i + 1])
+			"--scene": only_scene = args[i + 1]
+			"--level": only_level = args[i + 1]
+	if RenderingServer.get_rendering_device() == null:
+		push_error("bench: no RenderingDevice (needs Vulkan, not --headless)")
+		return quit(1)
+	root.content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
+	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_IGNORE
+	root.content_scale_size = SIZE
+	await process_frame
+	print("graphics card: %s, %dx%d" % [RenderingServer.get_video_adapter_name(), SIZE.x, SIZE.y])
+
+	for scene_name : String in SCENES:
+		if not only_scene.is_empty() and scene_name != only_scene: continue
+		for level : String in GraphicsQuality.Level.keys():
+			if not only_level.is_empty() and level != only_level: continue
+			if not await _bench_scene(scene_name, level): return quit(1)
+	if only_scene in ["", "waves"]: await _bench_wave_layer()
+
+	if not out_path.is_empty():
+		var f := FileAccess.open(out_path, FileAccess.WRITE)
+		if f == null:
+			push_error("bench: can't write %s" % out_path)
+			return quit(1)
+		f.store_string("\n".join(lines) + "\n")
+		f.close()
+	quit(0)
+
+func _report(what : String, value : float, unit : String) -> void:
+	lines.append("%s\t%.4f\t%s" % [what, value, unit])
+
+func _bench_scene(scene_name : String, level : String) -> bool:
+	var scene : ShipScene = load(SCENES[scene_name]).instantiate()
+	if scene_name == "ocean":
+		# Not the ship last picked in the game's settings.
+		scene.vessel = ProjectSettings.globalize_path("res://vessels/marisim.demo_coaster")
+	root.add_child(scene)
+	if scene.ship_id < 0:
+		push_error("bench: %s has no ship" % scene_name)
+		return false
+	# Full ahead. The order is moving from the scene into SimWorld; set() because a direct
+	# assignment doesn't compile once the scene's variable is gone.
+	if "throttle" in scene: scene.set("throttle", 1.0)
+	else: scene.sim.set_body_controls(scene.ship_id, 1.0, 0.0)
+	# As the G key does; not the player's saved lighting and anti-aliasing.
+	scene.graphics = GraphicsQuality.Level[level]
+	scene.aa = GraphicsQuality.AA.AUTO
+	GraphicsQuality.apply(scene._environment(), root, scene.graphics, scene.aa)
+	GraphicsQuality.apply_shadows(scene.main.get_node("Sun"), scene.graphics)
+	GraphicsQuality.apply_shadows(scene.sky.moon_light, scene.graphics)
+	_count_layer_updates(scene.water.wave_generator)
+	var last_node := LastNode.new()
+	scene.add_child(last_node)
+	var view := root.get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(view, true)
+	for i in warmup: await process_frame # shader compilation, caches, GPU clocks
+
+	var frame_ms := PackedFloat64Array()
+	var gpu_ms := PackedFloat64Array()
+	var script_ms := PackedFloat64Array()
+	await process_frame
+	layer_updates = 0
+	var last := Time.get_ticks_usec()
+	for i in frames:
+		await process_frame # emitted at the start of a frame, before any node's _process
+		var now := Time.get_ticks_usec()
+		frame_ms.append((now - last) / 1000.0)
+		script_ms.append((last_node.finished - last) / 1000.0)
+		last = now
+		gpu_ms.append(RenderingServer.viewport_get_measured_render_time_gpu(view))
+	RenderingServer.viewport_set_measure_render_time(view, false)
+
+	var name := "%s_%s" % [scene_name, level.to_lower()]
+	_report(name + "_frame", _percentile(frame_ms, 0.5), "ms")
+	_report(name + "_frame_slowest_1pc", _percentile(frame_ms, 0.99), "ms")
+	_report(name + "_view_gpu", _percentile(gpu_ms, 0.5), "ms")
+	_report(name + "_scripts", _percentile(script_ms, 0.5), "ms")
+	_report(name + "_wave_layer_updates", layer_updates / (frames / FPS), "per s")
+	scene.queue_free()
+	await process_frame
+	await process_frame
+	return true
+
+## Counts the generator's updates by wrapping the first pass every wave layer update runs.
+func _count_layer_updates(gen : WaveGenerator) -> void:
+	var original : Callable = gen.pipelines[&'spectrum_modulate']
+	gen.pipelines[&'spectrum_modulate'] = func(context, list, constants := PackedByteArray()):
+		layer_updates += 1
+		original.call(context, list, constants)
+
+## Graphics card time of one wave layer update at the game's resolution, with nothing else drawn.
+func _bench_wave_layer() -> void:
+	var rd := RenderingServer.get_rendering_device()
+	var gen := WaveGenerator.new()
+	gen.map_size = 1024
+	root.add_child(gen)
+	gen.init_gpu(2)
+	var params : Array[WaveCascadeParameters] = [WaveCascadeParameters.new(), WaveCascadeParameters.new()]
+	var ms := PackedFloat64Array()
+	var last_frame := -1
+	while ms.size() < LAYER_SAMPLES:
+		await process_frame
+		# Results come back a few frames later; each captured frame is read once.
+		var captured := rd.get_captured_timestamps_frame()
+		if captured != last_frame:
+			last_frame = captured
+			var begin := -1
+			for i in rd.get_captured_timestamps_count():
+				match rd.get_captured_timestamp_name(i):
+					"bench waves begin": begin = rd.get_captured_timestamp_gpu_time(i)
+					"bench waves end":
+						if begin >= 0: ms.append((rd.get_captured_timestamp_gpu_time(i) - begin) / 1e6 / LAYER_BATCH)
+		rd.capture_timestamp("bench waves begin")
+		for k in LAYER_BATCH:
+			params[k % 2].time += 1.0 / FPS
+			var list := gen.context.compute_list_begin()
+			gen._update(list, k % 2, params)
+			gen.context.compute_list_end()
+		rd.capture_timestamp("bench waves end")
+	_report("wave_layer_update_gpu", _percentile(ms, 0.5), "ms")
+	gen.queue_free()
+
+func _percentile(values : PackedFloat64Array, p : float) -> float:
+	var v := values.duplicate()
+	v.sort()
+	return v[clampi(int(p * v.size()), 0, v.size() - 1)]

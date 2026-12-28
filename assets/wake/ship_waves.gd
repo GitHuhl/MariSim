@@ -11,9 +11,10 @@ class_name ShipWaves extends Node
 ##   # every frame, after sim.advance():
 ##   waves.update()
 ##
-## Each wave step uses the hull's pose at the time update() is called, so call it every frame
-## (or, when fast-forwarding, after every step_dt of physics): steps taken in one call see the
-## same pose.
+## Each wave step uses the hull's pose at the time update() is called: steps taken in one call
+## see the same pose. To give every wave step its own pose, call begin_frame() once a frame and
+## update() after every physics step; max_steps_per_frame then limits the whole frame. Without
+## begin_frame() it limits each call (fast-forwarding).
 
 const WATER_MAT := preload('res://assets/water/mat_water.tres')
 
@@ -33,6 +34,7 @@ var waves := WakeWaves.new()
 var bodies := {} # id -> time first tracked
 var focus := -1
 var steps_done := 0
+var _budget := -1 # wave steps left this frame; -1: begin_frame() not used
 
 func setup(world : SimWorld) -> bool:
 	sim = world
@@ -56,13 +58,18 @@ func track(body_id : int, follow := false) -> void:
 	bodies[body_id] = sim.get_time()
 	if follow or focus < 0: focus = body_id
 
+func begin_frame() -> void:
+	_budget = max_steps_per_frame
+
 func update() -> void:
 	if sim == null: return
 	var target := int(floor(sim.get_time() / step_dt))
 	var todo := target - steps_done
-	if todo > max_steps_per_frame:
-		steps_done = target - max_steps_per_frame
-		todo = max_steps_per_frame
+	var limit := max_steps_per_frame if _budget < 0 else _budget
+	if todo > limit:
+		steps_done = target - limit
+		todo = limit
+	if _budget >= 0: _budget -= todo
 	for k in todo:
 		_step()
 	var origin := sim.get_origin()

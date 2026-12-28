@@ -8,21 +8,26 @@ The target is x86_64 Linux.
 
 ## Commands
 
-Run these from a clone. Both columns do the same thing.
+Run these from a clone. Both columns do the same thing. The `nix run` commands also work without a
+clone: write `github:GitHuhl/MariSim` in place of the `.`.
 
 | Task | Flake | Plain Nix |
 | --- | --- | --- |
+| Start the game | `nix run .` | `nix-build -A game && ./result/bin/marisim` |
 | Smoke test | `nix run .#smoke` | `nix-shell --run marisim-smoke` |
 | C++ unit tests (the build fails if a test fails) | `nix flake check` (also builds the library) | `nix-build -A nativeTests` |
-| Build the C++ library in a sandbox | `nix build` | `nix-build -A native` |
+| Build the C++ library in a sandbox | `nix build .#native` | `nix-build -A native` |
+| [Check the C++ core got no slower](BENCHMARKS.md) | `nix build .#checks.x86_64-linux.bench` | `nix-build -A benchCheck` |
+| [Time it on this machine](BENCHMARKS.md) | `nix run .#bench` | `nix-build -A bench && ./result/bin/marisim-bench` |
 | Development shell | `nix develop` | `nix-shell` |
 
-`nix run .#smoke` installs a Nix-built library if `native/bin/` is empty. The version inside the
-shell doesn't: build with `scons` first. Neither replaces a library you built yourself, so rebuild
-after changing C++.
+The game command takes the options in [Playing](PLAYING.md); after `nix run .`, put `--` before them.
+It runs a packaged copy: Nix compiles the library and imports the assets, so it needs neither `scons`
+nor the Godot editor. In a clone, Nix only sees files that git tracks.
 
-`nix run` can't start the game yet; the smoke test is the flake's only app. See
-[Features](trackers/features.md#getting-and-starting-the-game).
+`nix run .#smoke` tests that packaged copy, or a project folder if you name one, where it installs a
+Nix-built library if `native/bin/` is empty. `marisim-smoke` in the shell tests the current folder
+with the library you built, so run `scons` first and rebuild after changing C++.
 
 ### Inside the shell
 
@@ -40,14 +45,15 @@ because SCons writes generated files into it.
 ### The sky dataset
 
 The shell, the unit tests and the smoke test need a 103 MB file with the sky model's coefficients.
-Nix downloads it from the authors' Google Drive and checks its hash. If the download is refused,
+The game fetches it itself on its first start and runs without it. For the others, Nix downloads it
+from the authors' Google Drive and checks its hash. If the download is refused,
 fetch the file by hand and add it:
 
 ```sh
 nix-store --add-fixed sha256 PragueSkyModelGround.dat
 ```
 
-`nix-build -A native` works without it.
+`nix-build -A native` and `nix-build -A game` work without it.
 
 ## Before pushing
 
@@ -74,6 +80,7 @@ GPU. It fails on any script, shader or engine error. In order:
 | The ocean viewer renders | `main.tscn` (project root) |
 | Buoys sit on the rendered water | `ocean_buoys.tscn` |
 | A ship floats and throws spray, 7700 km from the origin | `hull_float.tscn` |
+| The sea as drawn is the sea the ship feels, at every frame, near, far and over a beach | `surface_sync.tscn` |
 | The wake mask matches the recorded wake | `wake.tscn` |
 | The vessel checker accepts the demo ship and a bare model | `tools/vessel_tool.gd` |
 | Vessels spawn, and their hidden hulls stay hidden | `vessels.tscn` |

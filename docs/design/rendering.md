@@ -33,6 +33,8 @@ weight in the ship physics.
 Measured on software rendering, so only the proportions mean anything. It hasn't been measured on a
 real graphics card.
 
+These shares were measured before the wave layers were updated every frame, which costs more.
+
 | Part | Share of the frame |
 | --- | --- |
 | Ship-wave grid | About 46 % |
@@ -44,4 +46,4 @@ most 0.1 s per frame, and the ship-wave grid at most 2 steps. After that the sim
 than real time and stays repeatable.
 
 To make it faster: turn off `ship_waves_enabled` on the scene, or lower `map_size` on the water to 512
-or 256. The second one also changes the sea the ship feels.
+or 256. Neither changes the sea the ship feels.
