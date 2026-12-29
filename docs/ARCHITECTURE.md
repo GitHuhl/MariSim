@@ -52,8 +52,8 @@ An arrow means "uses".
 
 1. Pass the frame's real time, at most 0.1 s, to `SimWorld.advance()`. A slow computer makes the
    simulation run slower than real time instead of piling up work.
-2. `advance()` runs the whole physics steps (1/120 s) that fit. Around each it calls back to let
-   the autopilot give its orders and the ship-wave grid catch up.
+2. `advance()` runs the whole physics steps (1/120 s) that fit. Before each it calls back to let
+   the autopilot give its orders. The ship-wave grid then takes one step for the whole frame.
 3. Draw everything at one moment, `SimWorld.get_render_time()`: the water, sky, ship, wake, spray and
    distant waves.
 4. Update the camera and the on-screen controls.

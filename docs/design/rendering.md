@@ -40,20 +40,42 @@ weight in the ship physics.
 
 ## Frame cost
 
-Measured on software rendering, so only the proportions mean anything. It hasn't been measured on a
-real graphics card.
+On an integrated GPU (AMD Renoir, Low, 1920x1080, open sea, 29 December 2026, before the changes
+below) a frame took 76 ms: 50 ms for the view, about 14 ms for the ocean FFT and 12 ms for everything
+else, mainly the two ship-wake maps and the ship-wave grid. In real play the FFT costs about twice that,
+because every slow frame recomputes all three wave layers.
 
-These shares were measured before the wave layers were updated every frame, which costs more.
+Nearly all of the view is the water. Shares on software rendering, so only the proportions mean
+anything (`godot4 --gpu-profile` prints them):
 
-| Part | Share of the frame |
-| --- | --- |
-| Ship-wave grid | About 46 % |
-| Ocean FFT at 1024² | About 33 % |
-| Wake mask, distant-wave map, volumetric fog, spray | 2 to 3 % each |
+| Part of the view (Low) | Before | After |
+| --- | --- | --- |
+| Opaque pass | 521 | 140 |
+| Depth pass | 88 | 29 |
+| Whole frame, without the wave solvers | 762 | 335 |
 
-Two loops could spiral, with a slow frame causing more work for the next. Physics now catches up at
-most 0.1 s per frame, and the ship-wave grid at most 2 steps. After that the simulation runs slower
-than real time and stays repeatable.
+What changed it:
 
-To make it faster: turn off `ship_waves_enabled` on the scene, or lower `map_size` on the water.
+- **Coarser sea mesh on Low.** 1 m vertex spacing near the camera instead of 0.25 m: 86 000 vertices
+  out to the horizon instead of 394 000. (The table was measured with an earlier, slightly lighter one.) The fine mesh has triangles of about a pixel, which are the slowest kind to draw.
+- **No reads that are thrown away.** The water shader read each wave layer five times and discarded
+  four of them at 1024². It also read layers beyond 700 m, where they had faded to about 1 %.
+- **3D resolution.** 67 % per axis on Low, scaled up with FSR: 45 % of the pixels.
+- **Wake mask and distant-wave map take turns.** Each is 2048², and each is now drawn every other frame.
+
+Two loops could spiral, with a slow frame causing more work for the next. Physics catches up at most
+0.1 s per frame; after that the simulation runs slower than real time and stays repeatable. The
+followed ship's own waves take one step per frame, as long as the frame was (at most 0.1 s). They
+used to take one per 1/60 s, up to six a frame, which hit harbours hardest: near a coast a step does
+its Fourier transforms for four water depths, and costs about 2.3 times as much as at sea. Low also
+runs them on 256 x 256 cells of 1 m instead of 512 x 512 of 0.5 m. With both, the wake still has the
+angle and wavelength of theory (`ship_waves_low` in the [tests](../BUILDING.md)).
+
+**Medium** is meant to be a step, not a jump. It used to turn on everything but global illumination,
+and took about three times as long as Low to draw. Measured one setting at a time on software
+rendering, the fine sea mesh was about half of the difference, full resolution about a fifth and
+screen-space bounced light a little less. All three now belong to High, and Medium takes about 1.5
+times as long as Low.
+
+To go further: turn off `ship_waves_enabled` on the scene, or lower `map_size` on the water to 256.
 Neither changes the sea the ship feels.

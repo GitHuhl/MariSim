@@ -84,7 +84,7 @@ GPU. It fails on any script, shader or engine error. In order:
 | The vessel checker accepts the demo ship and a bare model | `tools/vessel_tool.gd` |
 | Vessels spawn, and their hidden hulls stay hidden | `vessels.tscn` |
 | GPU ship waves equal the CPU reference | `wake_waves_gpu.gd` |
-| A ship's wake has the angle and wavelength of theory | `ship_waves.tscn` |
+| A ship's wake has the angle and wavelength of theory (`gameTests` also tries Low's coarser grid) | `ship_waves.tscn` |
 | Quays reflect and beaches absorb, GPU against CPU | `obstacles_gpu.gd` |
 | Distant ship waves reflect off a quay | `far_waves.tscn` |
 | The autopilot leaves harbour and berths again, physics only | `slice_headless.gd` |

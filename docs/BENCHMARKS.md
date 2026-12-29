@@ -40,16 +40,17 @@ What it can't see: memory and cache behaviour, and anything on the graphics card
     nix run github:GitHuhl/MariSim#bench
 
 Times the same core workloads, then opens a window and times the game's ocean and harbour
-scenes at 1920x1080 with each lighting preset. It prints the results next to those of your last
+scenes at 1920x1080: first as a player gets them, then with each lighting preset. It prints the results next to those of your last
 run and keeps them in `~/.local/state/marisim/bench/`. To compare a branch with main, run main's
 first and then the branch's (`nix run github:GitHuhl/MariSim/<branch>#bench`).
 Add `-- --core` to skip the graphics.
 
-Both runs draw the same frames: the game advances exactly 1/60 s per frame, however long the
+Except for the `play_*` lines, both runs draw the same frames: the game advances exactly 1/60 s per frame, however long the
 frame takes to draw. The sky is the fixed one, so the 103 MB sky data isn't needed.
 
 | Result | What it is |
 |---|---|
+| `play_*`, `play_*_slowest_1pc` | frames per second as the game starts on this machine, in real time, and in the slowest 1% of frames |
 | `*_frame` | time per frame, typical; 16.7 ms is 60 frames per second |
 | `*_frame_slowest_1pc` | 99% of frames are faster than this: stutter |
 | `*_view_gpu` | graphics card time to draw the view |
@@ -57,6 +58,7 @@ frame takes to draw. The sky is the fixed one, so the 103 MB sky data isn't need
 | `*_wave_layer_updates` | how many wave layers the graphics card recomputes per second |
 | `wave_layer_update_gpu` | graphics card time of one of those with 1024² wave maps (High) |
 | `wave_layer_update_gpu_512` | the same with 512² maps (Low, Medium) |
+| `ship_waves_*_gpu` | graphics card time of the ship's own waves, once per frame: on Low's grid (`low`) and the finer one (`high`), in open water (`sea`) and near a shore (`coast`) |
 
 Times vary by a few percent between runs. Without a graphics card (software rendering) only
 `*_wave_layer_updates` means anything.

@@ -35,6 +35,7 @@ func _run() -> void:
 	GraphicsQuality.apply_water(scene.water, GraphicsQuality.Level.LOW)
 	await _check_times()
 	scene.water.map_size = 256
+	scene.water.mesh_quality = scene.water.MeshQuality.HIGH # whatever this machine's preset is
 	# Freeze one moment: the physics sea is evaluated at the start of the last step.
 	scene.set_process(false)
 	scene.sim.step()

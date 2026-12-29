@@ -7,11 +7,17 @@ extends SceneTree
 ## Per scene and lighting preset it reports the time of a whole frame, the graphics card's time
 ## for the view itself, and the time in scripts and physics. It also times one wave layer
 ## update on its own, and counts how many of them the game runs per simulated second: the two
-## multiplied are what the moving sea costs.
+## multiplied are what the moving sea costs. The followed ship's own waves, one step a frame, are
+## timed on their own too: on LOW's grid and the other presets', in open water and near a coast.
+##
+## With `--play SECONDS` (and without --fixed-fps) it runs both scenes in real time instead, as
+## the game starts them on this machine, and reports the frame rate a player gets. That is lower
+## than 1000 / frame time above when the machine can't hold 60: slow frames have more physics
+## and more waves to catch up on.
 ##
 ## Results go to the file after `--out`, one `name <tab> value <tab> unit` per line.
 ## Other options (after `--`): --frames N, --warmup N, --level LOW|MEDIUM|HIGH,
-## --scene ocean|harbour|waves (waves: only the wave layer update).
+## --scene ocean|harbour|waves (waves: only the wave timings).
 
 const FPS := 60.0 # simulated frames per second (--fixed-fps)
 const SIZE := Vector2i(1920, 1080) # rendered size, whatever the window manager does to the window
@@ -19,8 +25,9 @@ const LAYER_BATCH := 8 # wave layer updates per timed batch
 const LAYER_SAMPLES := 30
 const SCENES := { "ocean": "res://scenes/open_ocean.tscn", "harbour": "res://scenes/harbour_slice.tscn" }
 
-var frames := 600
-var warmup := 120
+var frames := 300
+var warmup := 60
+var play := 0.0 # s
 var out_path := ""
 var only_scene := ""
 var only_level := ""
@@ -47,6 +54,7 @@ func _run() -> void:
 			"--out": out_path = args[i + 1]
 			"--frames": frames = int(args[i + 1])
 			"--warmup": warmup = int(args[i + 1])
+			"--play": play = float(args[i + 1])
 			"--scene": only_scene = args[i + 1]
 			"--level": only_level = args[i + 1]
 	if RenderingServer.get_rendering_device() == null:
@@ -60,14 +68,18 @@ func _run() -> void:
 
 	for scene_name : String in SCENES:
 		if not only_scene.is_empty() and scene_name != only_scene: continue
+		if play > 0.0:
+			if not await _play_scene(scene_name): return quit(1)
+			continue
 		for level : String in GraphicsQuality.Level.keys():
 			if not only_level.is_empty() and level != only_level: continue
 			if not await _bench_scene(scene_name, level): return quit(1)
-	if only_scene in ["", "waves"]:
+	if play <= 0.0 and only_scene in ["", "waves"]:
 		var sizes := {}
 		for level : GraphicsQuality.Level in GraphicsQuality.Level.values():
 			sizes[GraphicsQuality.wave_map_size(level)] = true
 		for map_size : int in sizes: await _bench_wave_layer(map_size)
+		await _bench_ship_waves()
 
 	if not out_path.is_empty():
 		var f := FileAccess.open(out_path, FileAccess.WRITE)
@@ -81,7 +93,7 @@ func _run() -> void:
 func _report(what : String, value : float, unit : String) -> void:
 	lines.append("%s\t%.4f\t%s" % [what, value, unit])
 
-func _bench_scene(scene_name : String, level : String) -> bool:
+func _start_scene(scene_name : String) -> ShipScene:
 	var scene : ShipScene = load(SCENES[scene_name]).instantiate()
 	if scene_name == "ocean":
 		# Not the ship last picked in the game's settings.
@@ -89,14 +101,41 @@ func _bench_scene(scene_name : String, level : String) -> bool:
 	root.add_child(scene)
 	if scene.ship_id < 0:
 		push_error("bench: %s has no ship" % scene_name)
-		return false
+		return null
 	# Full ahead. The order is moving from the scene into SimWorld; set() because a direct
 	# assignment doesn't compile once the scene's variable is gone.
 	if "throttle" in scene: scene.set("throttle", 1.0)
 	else: scene.sim.set_body_controls(scene.ship_id, 1.0, 0.0)
+	return scene
+
+func _play_scene(scene_name : String) -> bool:
+	var scene := _start_scene(scene_name)
+	if scene == null: return false
+	scene.graphics = GraphicsQuality.auto_level()
+	scene.aa = GraphicsQuality.AA.AUTO
+	scene.render_scale = 0.0
+	scene.apply_graphics()
+	for i in 20: await process_frame
+	var ms := PackedFloat64Array()
+	var start := Time.get_ticks_usec()
+	var last := start
+	while last - start < play * 1e6:
+		await process_frame
+		var now := Time.get_ticks_usec()
+		ms.append((now - last) / 1000.0)
+		last = now
+	_report("play_%s" % scene_name, ms.size() / ((last - start) / 1e6), "fps")
+	_report("play_%s_slowest_1pc" % scene_name, 1000.0 / _percentile(ms, 0.99), "fps")
+	await _end_scene(scene)
+	return true
+
+func _bench_scene(scene_name : String, level : String) -> bool:
+	var scene := _start_scene(scene_name)
+	if scene == null: return false
 	# As the G key does; not the player's saved lighting and anti-aliasing.
 	scene.graphics = GraphicsQuality.Level[level]
 	scene.aa = GraphicsQuality.AA.AUTO
+	scene.render_scale = 0.0
 	scene.apply_graphics()
 	_count_layer_updates(scene.water.wave_generator)
 	var last_node := LastNode.new()
@@ -126,10 +165,13 @@ func _bench_scene(scene_name : String, level : String) -> bool:
 	_report(name + "_view_gpu", _percentile(gpu_ms, 0.5), "ms")
 	_report(name + "_scripts", _percentile(script_ms, 0.5), "ms")
 	_report(name + "_wave_layer_updates", layer_updates / (frames / FPS), "per s")
+	await _end_scene(scene)
+	return true
+
+func _end_scene(scene : ShipScene) -> void:
 	scene.queue_free()
 	await process_frame
 	await process_frame
-	return true
 
 ## Counts the generator's updates by wrapping the first pass every wave layer update runs.
 func _count_layer_updates(gen : WaveGenerator) -> void:
@@ -171,6 +213,35 @@ func _bench_wave_layer(map_size : int) -> void:
 	var suffix := "" if map_size == 1024 else "_%d" % map_size
 	_report("wave_layer_update_gpu" + suffix, _percentile(ms, 0.5), "ms")
 	gen.queue_free()
+
+## Graphics card time of one step of a ship's own waves.
+func _bench_ship_waves() -> void:
+	var rd := RenderingServer.get_rendering_device()
+	for grid in [["low", 256, 1.0], ["high", 512, 0.5]]:
+		for coast in [false, true]:
+			var waves := WakeWaves.new()
+			waves.setup(grid[1], grid[2], 1.0 / FPS, 200.0)
+			# What a coastline costs is the four depths it makes the solver work at.
+			if coast: waves.depth_levels = PackedFloat64Array([0.5, 2.0, 8.0, 200.0])
+			var mark := "bench ship waves %s %s" % [grid[0], coast]
+			var ms := PackedFloat64Array()
+			var last_frame := -1
+			while ms.size() < LAYER_SAMPLES:
+				await process_frame
+				var captured := rd.get_captured_timestamps_frame()
+				if captured != last_frame:
+					last_frame = captured
+					var begin := -1
+					for i in rd.get_captured_timestamps_count():
+						var name := rd.get_captured_timestamp_name(i)
+						if name == mark + " begin": begin = rd.get_captured_timestamp_gpu_time(i)
+						elif name == mark + " end" and begin >= 0:
+							ms.append((rd.get_captured_timestamp_gpu_time(i) - begin) / 1e6 / LAYER_BATCH)
+				rd.capture_timestamp(mark + " begin")
+				for k in LAYER_BATCH: waves.step([])
+				rd.capture_timestamp(mark + " end")
+			_report("ship_waves_%s_%s_gpu" % [grid[0], "coast" if coast else "sea"], _percentile(ms, 0.5), "ms")
+			waves.free_resources()
 
 func _percentile(values : PackedFloat64Array, p : float) -> float:
 	var v := values.duplicate()
