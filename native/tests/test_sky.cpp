@@ -1,6 +1,7 @@
 // Sky (native/src/sky): sun position against closed forms; with the Prague sky model dataset
 // (path in argv[1] or MARISIM_SKY_DATASET), physical sanity of the baked sky: noon illuminance,
 // blue zenith, red low sun, symmetry about the sun's azimuth, night, bit-identical bakes.
+// --no-dataset runs only the checks that don't need the dataset.
 #include "sky/astro.h"
 #include "sky/sky.h"
 #include "sky/stars.h"
@@ -244,7 +245,9 @@ int main(int argc, char **argv) {
 	test_astro();
 	test_sun_position();
 	const char *path = argc > 1 ? argv[1] : std::getenv("MARISIM_SKY_DATASET");
-	if (path != nullptr && path[0] != '\0') {
+	if (path != nullptr && std::string(path) == "--no-dataset") {
+		std::printf("  skipped: checks of the sky model (no dataset)\n");
+	} else if (path != nullptr && path[0] != '\0') {
 		test_model(path);
 	} else {
 		check(false, "dataset path given (argv[1] or MARISIM_SKY_DATASET)");
