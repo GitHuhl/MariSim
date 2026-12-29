@@ -45,6 +45,10 @@ func _run() -> void:
 	_setup_probe()
 	for distance in [100.0, 300.0, 700.0]:
 		await _check_surface("%d m from the camera" % distance, distance)
+	scene.water.mesh_quality = scene.water.MeshQuality.LOW
+	for distance in [100.0, 300.0, 700.0]:
+		await _check_surface("%d m from the camera, low mesh" % distance, distance)
+	scene.water.mesh_quality = scene.water.MeshQuality.HIGH
 	_add_beach()
 	await _check_surface("over a beach", 100.0)
 	_finish()

@@ -1,7 +1,7 @@
 class_name HorizonMesh
-## Water out to the horizon around the detailed clipmap (assets/water/clipmap_*.obj, a 512 m
-## square). Square rings whose vertex spacing grows with distance (constant angular detail),
-## starting exactly on the clipmap's outer edge with its 4 m spacing so there are no cracks.
+## Water out to the horizon around the detailed mesh near the camera (clipmap_high.obj, a 512 m
+## square, or Water's 128 m plane on low). Square rings whose vertex spacing grows with distance (constant angular detail),
+## starting exactly on that mesh's outer edge with its spacing so there are no cracks.
 ## Neighbouring rings with different vertex counts are stitched by walking both perimeters in
 ## step, so the mesh is watertight. Rendered with the water material; the rings
 ## stay fine enough to carry the waves out to FINE_EXTENT, where water.gdshader has faded the
@@ -10,14 +10,15 @@ class_name HorizonMesh
 const FINE_EXTENT := 1200.0 ## m, = displacement_fade.y in water.gdshader
 const FINE_RATIO := 1.0 / 64.0 ## vertex spacing / distance up to there (12.5 m at 800 m)
 
-## inner_half: half-size of the clipmap square (m); inner_segments: its vertices per side.
-static func build(inner_half := 256.0, inner_segments := 128, outer_half := 15000.0, spacing_ratio := 1.0 / 24.0) -> ArrayMesh:
+## inner_half: half-size of the detailed square (m); inner_segments: its vertices per side;
+## fine_ratio, spacing_ratio: vertex spacing / distance inside and beyond FINE_EXTENT.
+static func build(inner_half := 256.0, inner_segments := 128, outer_half := 15000.0, fine_ratio := FINE_RATIO, spacing_ratio := 1.0 / 24.0) -> ArrayMesh:
 	var rings : Array = [] # each: [half_size, segments_per_side]
 	var half := inner_half
 	var segments := inner_segments
 	rings.append([half, segments])
 	while half < outer_half:
-		var spacing := maxf(2.0 * inner_half / inner_segments, half * (FINE_RATIO if half < FINE_EXTENT else spacing_ratio))
+		var spacing := maxf(2.0 * inner_half / inner_segments, half * (fine_ratio if half < FINE_EXTENT else spacing_ratio))
 		half += spacing
 		segments = maxi(4, int(round(2.0 * half / spacing)))
 		rings.append([half, segments])

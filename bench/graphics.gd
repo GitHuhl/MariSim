@@ -97,7 +97,7 @@ func _bench_scene(scene_name : String, level : String) -> bool:
 	# As the G key does; not the player's saved lighting and anti-aliasing.
 	scene.graphics = GraphicsQuality.Level[level]
 	scene.aa = GraphicsQuality.AA.AUTO
-	scene._apply_graphics()
+	scene.apply_graphics()
 	_count_layer_updates(scene.water.wave_generator)
 	var last_node := LastNode.new()
 	scene.add_child(last_node)
