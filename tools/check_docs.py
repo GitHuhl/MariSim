@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Checks the documentation: relative links and #anchors resolve, and the trackers' counts match
-their tables. Run from anywhere: python3 -I tools/check_docs.py"""
+"""Checks the documentation: relative links and #anchors resolve, and the trackers use only the
+statuses they define. Prints how many entries have each status; the trackers don't store those
+numbers, because every change would then edit the same lines. Run from anywhere:
+python3 -I tools/check_docs.py"""
 import re
 import sys
-from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -47,42 +48,35 @@ def check_links():
                 errors.append(f"{where}: no such heading")
 
 
-def check_tracker(name):
-    """Returns the total per status after checking the 'At a glance' table."""
-    sections = dict(re.findall(r"^## (.+?)\n(.*?)(?=^## |\Z)", (ROOT / "docs/trackers" / name).read_text(), flags=re.S | re.M))
-    header, rows = table_rows(sections["At a glance"])
-    totals = Counter()
-    for row in rows:
-        counted = Counter(r[1] for r in table_rows(sections[row[0]])[1])
-        for status, given in zip(header[1:], row[1:]):
-            if given.isdigit() and int(given) != counted[status]:
-                errors.append(f"{name}: {row[0]}: {status} says {given}, the table has {counted[status]}")
-        unknown = set(counted) - set(header)
-        if unknown:
-            errors.append(f"{name}: {row[0]}: unknown status {', '.join(sorted(unknown))}")
-        totals += counted
-    return totals
+def count_statuses(name):
+    """Counts the statuses in a tracker's tables, in the order its introduction defines them."""
+    text = (ROOT / "docs/trackers" / name).read_text()
+    counts = dict.fromkeys(re.findall(r"^- \*\*(.+?):\*\*", text, flags=re.M), 0)
+    for title, section in re.findall(r"^## (.+?)\n(.*?)(?=^## |\Z)", text, flags=re.S | re.M):
+        if not re.search(r"^\|", section, flags=re.M):
+            continue
+        header, rows = table_rows(section)
+        if len(header) < 2 or header[1] != "Status":
+            continue
+        for row in rows:
+            if row[1] in counts:
+                counts[row[1]] += 1
+            else:
+                errors.append(f"{name}: {title}: {row[0]}: unknown status '{row[1]}'")
+    return counts
 
 
-def check_summary(page, total, statuses, totals, noun):
-    want = f"{total} {noun}"
-    text = (ROOT / page).read_text()
-    for part in [want] + [f"{totals[s]} {s.lower()}" for s in statuses]:
-        if part not in text:
-            errors.append(f"{page}: should say '{part}'")
+def summary(noun, counts):
+    return f"{sum(counts.values())} {noun}: " + ", ".join(f"{n} {status.lower()}" for status, n in counts.items())
 
 
 check_links()
-sim = check_tracker("simulation.md")
-SIM = ["Solid", "Partial", "Basic", "Missing"]
-check_summary("docs/trackers/README.md", sum(sim.values()), SIM, sim, "aspects")
-check_summary("docs/trackers/simulation.md", sum(sim.values()), SIM, sim, "aspects")
-feat = check_tracker("features.md")
-check_summary("docs/trackers/README.md", sum(feat.values()), ["Working", "Partial", "In progress", "Proposed", "Planned", "Idea"], feat, "features")
+simulation = count_statuses("simulation.md")
+features = count_statuses("features.md")
 problems = len(re.findall(r"^### ", (ROOT / "docs/trackers/known-problems.md").read_text(), flags=re.M))
-for page in ("docs/trackers/README.md", "docs/trackers/known-problems.md"):
-    if f"{problems} open" not in (ROOT / page).read_text():
-        errors.append(f"{page}: should say '{problems} open'")
 
-print("\n".join(errors) if errors else f"OK: {len(PAGES)} pages, {sum(sim.values())} aspects, {sum(feat.values())} features, {problems} problems")
+print(summary("simulated aspects", simulation))
+print(summary("features", features))
+print(f"{problems} known problems")
+print("\n".join(errors) if errors else f"OK: {len(PAGES)} pages")
 sys.exit(1 if errors else 0)

@@ -1,0 +1,53 @@
+# Every check is a Nix build, so each one can be repeated anywhere with the command shown.
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  docs:
+    name: Documentation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      # The tracker totals show up on the run's summary page.
+      - run: python3 -I tools/check_docs.py | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash # with pipefail
+
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.minutes }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Without the sky model's checks: their 103 MB dataset comes from a host that may
+          # refuse the download, which would fail changes that have nothing to do with it.
+          - name: C++ unit tests
+            build: nativeTests.withoutSky
+            minutes: 30
+          - name: Game tests
+            build: gameTests.quick
+            minutes: 60
+          - name: Rendered scenes
+            build: gameTests.scenes
+            minutes: 180
+          - name: Benchmarks
+            build: benchCheck
+            minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: cachix/install-nix-action@v31
+      - run: nix-build -A ${{ matrix.build }} --no-out-link --keep-going --max-jobs 2
