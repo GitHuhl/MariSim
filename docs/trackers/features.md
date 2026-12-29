@@ -14,7 +14,7 @@ What the program offers players, ship makers and developers. How realistic the s
 
 | Feature | Status | Today | Still missing |
 | --- | --- | --- | --- |
-| Harbour trip | Partial | Leave the berth, go to sea, come back, by autopilot or by hand | Taking over from the autopilot leaves the tugs pulling, or the lines fast with no key to let them go |
+| Harbour trip | Working | Leave the berth, go to sea, come back, by autopilot or by hand, and take over at any time | |
 | Open-ocean scene | Working | Sail any installed ship in any weather | |
 | Outside, bridge and on-foot views | Working | Switch with 1, 2 and 3 | |
 | Top bar and settings panel | Working | Graphics, weather, sky and ship choice | |
