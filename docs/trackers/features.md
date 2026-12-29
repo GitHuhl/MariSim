@@ -70,7 +70,7 @@ environments/<id>/   environment.toml, map.geojson (harbours only), thumbnail.pn
 | Wakes, foam and surf | Working | Checked against theory and a CPU reference | |
 | Sky, Sun, Moon and stars | Working | Real positions and physical brightness | Clouds |
 | Shadows | Working | Ships and quays, by sunlight and moonlight | |
-| Lighting presets | Working | Low, Medium, High | Cost not measured on a real graphics card |
+| Lighting presets | Working | Low, Medium, High; Low is tuned for integrated graphics | |
 | Anti-aliasing | Working | Nine choices | |
 | Fixed-panorama sky | Working | Used when the sky dataset is missing | |
 | Gameplay screenshots in the README | Working | Four frames, with the fixed panorama sky | One with the physical sky |
@@ -84,6 +84,6 @@ environments/<id>/   environment.toml, map.geojson (harbours only), thumbnail.pn
 | Unit tests | Working | Four C++ programs without Godot | |
 | Smoke test without a GPU | Working | Renders every scene in software | |
 | Code usable outside Godot | Partial | The sea, ship physics and sky maths are | [Ship and harbour loading, autopilot, weather, shaders](../ARCHITECTURE.md#what-depends-on-godot) |
-| [Performance benchmarks](../BENCHMARKS.md) | Partial | A repeatable check of the C++ core on every push, and `nix run .#bench` for the graphics | Results from a real graphics card |
+| [Performance benchmarks](../BENCHMARKS.md) | Working | A repeatable check of the C++ core on every push, and `nix run .#bench` for the graphics | |
 | Architecture review | In progress | | |
 | Tests on every push | Working | Unit tests, game tests, rendered scenes and benchmarks run on GitHub ([Building](../BUILDING.md#on-github)) | |

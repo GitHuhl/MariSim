@@ -10,6 +10,7 @@ class_name SettingsPanel extends CanvasLayer
 
 signal lighting_changed(level : GraphicsQuality.Level)
 signal aa_changed(aa : GraphicsQuality.AA)
+signal scale_changed(scale : float) ## 0: automatic
 signal weather_changed
 signal vessel_chosen(path : String)
 
@@ -40,6 +41,9 @@ static func load_aa() -> GraphicsQuality.AA:
 	var c := ConfigFile.new()
 	c.load(CONFIG)
 	return int(c.get_value("graphics", "aa", GraphicsQuality.AA.AUTO)) as GraphicsQuality.AA
+
+static func load_scale() -> float: ## 0: automatic
+	return float(load_value("graphics", "scale", 0.0))
 
 static func save_value(section : String, key : String, value : Variant) -> void:
 	var c := ConfigFile.new()
@@ -94,6 +98,10 @@ func setup(w : Weather, sky_system : SkySystem, lighting : GraphicsQuality.Level
 		save_value("graphics", "aa", i)
 		_update_aa_note()
 		if not _quiet: aa_changed.emit(i as GraphicsQuality.AA))
+	var scale_option := _option(box, "3D resolution", GraphicsQuality.SCALE_NAMES, maxi(0, GraphicsQuality.SCALES.find(load_scale())))
+	scale_option.item_selected.connect(func(i):
+		save_value("graphics", "scale", GraphicsQuality.SCALES[i])
+		scale_changed.emit(GraphicsQuality.SCALES[i]))
 	_aa_note = Label.new()
 	_aa_note.text = "MSAA hides AO and GI in this Godot version: pick SMAA or TAA with Medium/High."
 	_aa_note.autowrap_mode = TextServer.AUTOWRAP_WORD

@@ -16,6 +16,11 @@ const LAYER := 20
 @export var mask_resolution := 2048 ## px
 @export var noise_period := 24.0 ## m, tiling period of the foam lace noise
 
+## Redraw the map on every n-th update() (phase: which one); its place on the water is kept in between.
+var redraw_every := 1
+var redraw_phase := 0
+var _updates := 0
+
 var sim : SimWorld
 var viewport : SubViewport
 var mask_camera : Camera3D
@@ -27,7 +32,7 @@ func _ready() -> void:
 	viewport = SubViewport.new()
 	viewport.size = Vector2i(mask_resolution, mask_resolution)
 	viewport.use_hdr_2d = true # linear float target: mask values are data, not colours
-	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED # update() asks for each redraw
 	viewport.msaa_3d = Viewport.MSAA_DISABLED
 	viewport.positional_shadow_atlas_size = 0
 	add_child(viewport)
@@ -77,6 +82,9 @@ func track(world : SimWorld, body_id : int) -> void:
 
 func update() -> void:
 	if sim == null: return
+	_updates += 1
+	if _updates > 1 and _updates % redraw_every != redraw_phase: return
+	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 	var camera := get_viewport().get_camera_3d()
 	if camera:
 		camera.set_cull_mask_value(LAYER, false)

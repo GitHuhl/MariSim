@@ -74,13 +74,16 @@ and the view. In shallow water it adds the depth under the keel.
 
 | Lighting | Adds | Default on |
 | --- | --- | --- |
-| Low | Nothing: no ambient occlusion or bounced light | Integrated and software GPUs |
+| Low | Nothing: no ambient occlusion or bounced light; a coarser sea mesh | Integrated and software GPUs |
 | Medium | Ambient occlusion and screen-space bounced light | |
 | High | Medium plus global illumination (SDFGI) | Discrete GPUs |
 
 Anti-aliasing can be Auto, Off, FXAA, SMAA, TAA, TAA + SMAA, or MSAA 2x/4x/8x. Auto uses MSAA 2x
 with Low and SMAA otherwise. MSAA hides the Medium and High lighting effects in this Godot
 version, and the panel warns when you combine them.
+
+3D resolution draws the view smaller and scales it up (FSR), which makes a slow graphics card faster
+and the picture a little softer. Auto is 67% with Low and full size otherwise.
 
 **Weather:** seven sea states from calm to storm, or your own wind speed and direction, wave
 height, swell and visibility. The ship feels the new sea too.
@@ -98,6 +101,5 @@ that time and place. You can switch back to a fixed panorama.
 - **It says no graphics card was found.** The game uses your system's Vulkan driver, or its own copy
   of Mesa when the system's doesn't load (AMD, Intel and Nouveau). If neither finds a card, it draws
   on the processor and is very slow. To choose a driver yourself, set `VK_DRIVER_FILES`.
-- **It's slow.** Try the Low lighting preset. The ship-wave grid and the ocean itself are the two
-  biggest costs; see [Frame cost](design/rendering.md#frame-cost).
+- **It's slow.** Use the Low lighting preset, then a lower 3D resolution. For where the time goes, see [Frame cost](design/rendering.md#frame-cost).
 - **Anything else** may already be in [Known problems](trackers/known-problems.md).
