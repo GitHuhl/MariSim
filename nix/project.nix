@@ -275,6 +275,38 @@ let
     dontFixup = true; # prebuilt add-on libraries: keep them as they are in the repository
   };
 
+  # Runs a command with a Vulkan driver that loads. The system's driver comes first (it knows the
+  # hardware, and NVIDIA's exists nowhere else), but it is built for the system's glibc: on a system
+  # newer than our nixpkgs, or not NixOS, it can refuse to load into our Godot. Then Mesa from our
+  # nixpkgs takes over, and lavapipe if there is no graphics card. A driver chosen by the user with
+  # VK_DRIVER_FILES or VK_ICD_FILENAMES is left alone.
+  withGraphics = pkgs.writeShellApplication {
+    name = "marisim-with-graphics";
+    runtimeInputs = [ pkgs.vulkan-tools pkgs.gnugrep pkgs.coreutils ];
+    text = ''
+      # Is there a graphics card (not a software renderer) that Vulkan can open?
+      has_card() {
+        local devices
+        devices="$(timeout 20 vulkaninfo --summary 2>/dev/null)" || true
+        grep -qE 'PHYSICAL_DEVICE_TYPE_(INTEGRATED|DISCRETE|VIRTUAL)_GPU' <<< "$devices"
+      }
+      # Our fonts too: a newer system's font settings make our fontconfig print warnings.
+      export FONTCONFIG_FILE=${pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; }}
+      if [ -z "''${VK_DRIVER_FILES:-}''${VK_ICD_FILENAMES:-}" ] && ! has_card; then
+        icds=(${pkgs.mesa}/share/vulkan/icd.d/{radeon,intel,intel_hasvk,nouveau,virtio}_icd.x86_64.json)
+        VK_DRIVER_FILES="$(IFS=:; echo "''${icds[*]}")"
+        export VK_DRIVER_FILES
+        if has_card; then
+          echo "marisim: the system's Vulkan driver doesn't load here; using the one that comes with MariSim" >&2
+        else
+          export VK_DRIVER_FILES=${lavapipeIcd}
+          echo "marisim: no graphics card with a working Vulkan driver found; drawing on the processor, which is very slow" >&2
+        fi
+      fi
+      exec "$@"
+    '';
+  };
+
   # The game: `nix run` (flake) or `nix-build -A game && ./result/bin/marisim`.
   game = pkgs.writeShellApplication {
     name = "marisim";
@@ -318,7 +350,7 @@ let
           echo "marisim: no sky data this time; starting with the fixed sky" >&2
         fi
       fi
-      exec godot4 --path ${gameData}/share/marisim "res://scenes/$scene.tscn" -- "''${args[@]}"
+      exec ${lib.getExe withGraphics} godot4 --path ${gameData}/share/marisim "res://scenes/$scene.tscn" -- "''${args[@]}"
     '';
   };
 
@@ -385,10 +417,10 @@ let
   };
 
   # Performance benchmarks (nix/bench.nix).
-  benches = import ./bench.nix { inherit pkgs godot gameData; };
+  benches = import ./bench.nix { inherit pkgs godot gameData withGraphics; };
 in
 {
-  inherit native nativeTests game gameData smoke smokeDev vesselTool shell godot skyDataset;
+  inherit native nativeTests game gameData withGraphics smoke smokeDev vesselTool shell godot skyDataset;
   inherit (benches) benchCounts benchCheck mkBench;
   bench = benches.mkBench "local";
 }

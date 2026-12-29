@@ -85,6 +85,9 @@ that time and place. You can switch back to a fixed panorama.
 
 - **The sky is a fixed panorama.** The sky data couldn't be downloaded. The game tries again at
   every start. You can also put `PragueSkyModelGround.dat` in `~/.local/share/marisim/sky/` yourself.
+- **It says no graphics card was found.** The game uses your system's Vulkan driver, or its own copy
+  of Mesa when the system's doesn't load (AMD, Intel and Nouveau). If neither finds a card, it draws
+  on the processor and is very slow. To choose a driver yourself, set `VK_DRIVER_FILES`.
 - **It's slow.** Try the Low lighting preset. The ship-wave grid and the ocean itself are the two
   biggest costs; see [Frame cost](design/rendering.md#frame-cost).
 - **Anything else** may already be in [Known problems](trackers/known-problems.md).

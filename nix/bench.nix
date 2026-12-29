@@ -3,7 +3,7 @@
 #   nix-build -A benchCheck     fails if the core needs clearly more CPU instructions than
 #                               native/bench/baseline.tsv says
 #   nix-build -A benchCounts    the counts of this version, to copy into baseline.tsv
-{ pkgs, godot, gameData }:
+{ pkgs, godot, gameData, withGraphics }:
 let
   lib = pkgs.lib;
 
@@ -87,7 +87,7 @@ let
         echo "Timing the graphics. A window opens; leave it alone until it closes..."
         # A fixed sky, and settings kept apart from the game's, so every run draws the same.
         if ! MARISIM_SKY_DATASET=/nonexistent XDG_DATA_HOME="$state/godot" \
-            godot4 --path ${gameData}/share/marisim -s ${../bench/graphics.gd} \
+            ${lib.getExe withGraphics} godot4 --path ${gameData}/share/marisim -s ${../bench/graphics.gd} \
               --windowed --resolution 1920x1080 --fixed-fps 60 --disable-vsync --audio-driver Dummy \
               -- --out "$now/graphics" "''${extra[@]}" > "$now/log" 2>&1 || [ ! -s "$now/graphics" ]; then
           tail -n 40 "$now/log" >&2
