@@ -1,6 +1,6 @@
 # Known problems
 
-16 open. Each says how it is known: **seen** (reproduced or measured) or **read** (found in the
+Each says how it is known: **seen** (reproduced or measured) or **read** (found in the
 code, not yet observed). Missing features are in the [simulation](simulation.md) and
 [feature](features.md) trackers instead.
 
@@ -29,14 +29,6 @@ would push a ship astern at full ahead in a gale, because
 [waves carry a ship along too fast](#waves-carry-a-ship-along-too-fast).
 
 ## Ships
-
-### The autopilot berths crooked
-
-*Seen.*
-
-`tests/slice_headless.gd` fails, and with it the smoke test. The autopilot returns to the berth, but
-stops 16 m along it and 13.7° off the heading, still drifting at 0.12 m/s with slack lines. The test
-allows 10 m and 6°. The cause hasn't been looked for.
 
 ### Ship files can run code
 

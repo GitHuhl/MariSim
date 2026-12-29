@@ -62,8 +62,7 @@ nix-build -A nativeTests -A native
 nix-shell --run marisim-smoke
 ```
 
-Both must pass, though the smoke test
-[currently doesn't](trackers/known-problems.md#the-autopilot-berths-crooked). For a visual change, look at the frames in `smoke-out/`.
+Both must pass. For a visual change, look at the frames in `smoke-out/`.
 
 ## What the tests cover
 
@@ -94,9 +93,25 @@ GPU. It fails on any script, shader or engine error. In order:
 | Speed trial, weather changes and anti-aliasing modes | `open_ocean.tscn` |
 | The sky from noon to night, full Moon and new Moon | `sky.tscn` |
 | Ship waves, surf and wake in a harbour channel | `harbour.tscn` |
+| Restarting a scene gives the same sea and fog (`gameTests` only) | `restart.gd` |
 
 Frames land in `smoke-out/`; set `MARISIM_SMOKE_OUT` to change that. The arguments are the project
 folder and the number of frames for the simple scenes: `marisim-smoke . 60`.
+
+## On GitHub
+
+Every push to `main` and every pull request runs these builds, and so can you. None of them needs the
+sky dataset, so the sky's own tests aren't included.
+
+| Build | What it runs |
+| --- | --- |
+| `nix-build -A nativeTests.withoutSky` | The unit tests, except the sky model's |
+| `nix-build -A gameTests.quick` | The checks above that render nothing, or only a few frames |
+| `nix-build -A gameTests.scenes` | The rendered test scenes |
+| `nix-build -A benchCheck` | The [speed check](BENCHMARKS.md) of the C++ core |
+
+Each test in `nix/game-tests.nix` is a build of its own, for example `nix-build -A gameTests.harbour`,
+with its output in `result/log`. The workflow is `.github/workflows/checks.yml`.
 
 ## Pinned versions
 
