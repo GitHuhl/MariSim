@@ -1,6 +1,18 @@
 # Ship handling
 
-`native/src/physics/` files `mmg`, `thrusters`, `shallow` and `world`.
+`native/src/physics/` files `orders`, `mmg`, `thrusters`, `shallow` and `world`.
+
+## Orders
+
+Each ship has one set of orders: a helm, and one order for each engine, pod and tunnel thruster. The
+keyboard, the controls on the screen and the autopilot all write there, and the controls show what is
+there beside what the ship is doing. So any of them can take over where another left off. Every
+physics step starts by passing the orders on to the machinery.
+
+- Turning the bow with the keys runs a stern thruster the opposite way from a bow thruster.
+- Pods turn 45° at full helm. A pod at the bow turns the other way from one at the stern.
+
+The unit tests cover both, and `tests/hud.tscn` drives the controls with real mouse and key events.
 
 ## The steering model
 

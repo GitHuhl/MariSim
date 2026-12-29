@@ -17,10 +17,10 @@ What the program offers players, ship makers and developers. How realistic the s
 | Harbour trip | Partial | Leave the berth, go to sea, come back, by autopilot or by hand | Taking over from the autopilot leaves the tugs pulling, or the lines fast with no key to let them go |
 | Open-ocean scene | Working | Sail any installed ship in any weather | |
 | Outside, bridge and on-foot views | Working | Switch with 1, 2 and 3 | |
-| Status bar and settings panel | Working | Graphics, weather, sky and ship choice | |
+| Top bar and settings panel | Working | Graphics, weather, sky and ship choice | |
 | Slow computers | Working | The simulation slows down instead of stalling | |
-| Mooring lines and tugs by hand | Partial | They work, but only the autopilot can use them | Controls for the player |
-| On-screen wheel and throttles | Proposed | Keyboard only | Controls drawn over the view, hidden with Tab |
+| Mooring lines and tugs by hand | Partial | L lets go the lines | Making lines fast, and ordering the tugs |
+| On-screen wheel and throttles | Working | A wheel, a lever per engine or pod and a slider per thruster, whatever the ship has. Tab hides them. | |
 | Multiplayer | Planned | None | Not currently being worked on. A polished single-player game comes first. |
 
 ## Getting and starting the game
