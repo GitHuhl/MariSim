@@ -56,6 +56,9 @@ func _begin_world(origin : Array) -> void:
 	var mist := main.get_node_or_null("FogVolume") as FogVolume
 	sky.setup(_environment(), main.get_node("Sun"), mist.material as FogMaterial if mist != null else null)
 
+func _exit_tree() -> void:
+	weather.restore()
+
 ## Rebuild the rendered and the physics ocean (and fog) from `weather`.
 func apply_weather() -> void:
 	weather.apply(water, sim, _environment())

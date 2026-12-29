@@ -11,6 +11,7 @@ class_name Weather extends RefCounted
 ##   weather.capture(water)                       # once, before changing anything
 ##   weather.set_preset(0)                        # or set fields
 ##   weather.apply(water, sim, environment)       # render + physics + fog
+##   weather.restore()                            # when the scene ends
 
 const REF_WIND := 10.0 ## m/s, the reference cascades' wind (main.tscn's first cascade)
 const MIN_WIND := 2.0 ## m/s, per cascade
@@ -41,18 +42,42 @@ var visibility := 12000.0 ## m: fog reaches full density here
 var _base := [] # per cascade: wind, direction, displacement, normal, swell
 var _base_from := 0.0
 var _fog_begin := 1500.0
+var _fog_end := 12000.0
+var _cascades : Array[WaveCascadeParameters] = [] # the captured resources, for restore()
+var _env : Environment
 
 ## Remember the scene's cascades and fog as the reference. Call once, before any change.
 func capture(water : Node, env : Environment = null) -> void:
 	_base.clear()
-	for p in water.parameters:
+	_cascades.clear()
+	for p : WaveCascadeParameters in water.parameters:
+		_cascades.append(p)
 		_base.append({ "wind": p.wind_speed, "dir": p.wind_direction, "disp": p.displacement_scale,
 				"normal": p.normal_scale, "swell": p.swell, "whitecap": p.whitecap })
 	_base_from = from_direction(_base[0].dir) if not _base.is_empty() else 0.0
 	wind_from = _base_from
+	_env = env
 	if env != null:
 		visibility = env.fog_depth_end
+		_fog_end = env.fog_depth_end
 		_fog_begin = env.fog_depth_begin
+
+## Hand the cascades and the fog back as captured. They are shared resources of main.tscn, which
+## stay loaded when a scene restarts: left scaled, the next capture() would take them as the
+## reference and scale them again, flattening the sea a little more on every restart.
+func restore() -> void:
+	for i in _cascades.size():
+		var p := _cascades[i]
+		var b : Dictionary = _base[i]
+		p.wind_speed = b.wind
+		p.wind_direction = b.dir
+		p.displacement_scale = b.disp
+		p.normal_scale = b.normal
+		p.swell = b.swell
+		p.whitecap = b.whitecap
+	if _env != null:
+		_env.fog_depth_end = _fog_end
+		_env.fog_depth_begin = _fog_begin
 
 func set_preset(index : int) -> void:
 	var p : Dictionary = PRESETS[clampi(index, 0, PRESETS.size() - 1)]
