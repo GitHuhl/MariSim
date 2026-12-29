@@ -2,10 +2,11 @@ class_name GraphicsQuality extends RefCounted
 ## Lighting presets for the scene's Environment and viewport (render-side only).
 ##   LOW     no screen-space or global illumination, 2x MSAA, a coarser sea mesh, and the 3D view
 ##           drawn at 67% size and scaled up (integrated GPUs, software rendering)
-##   MEDIUM  SSAO + SSIL: contact shadows and screen-space bounce light, ~1-2 ms on a mid GPU;
-##           SMAA instead of MSAA (in Godot 4.6 Forward+ the screen-space effects and SDFGI
-##           don't show at all with MSAA on: measured, zero pixel difference)
-##   HIGH    MEDIUM + SDFGI: real-time global illumination from the static scene (harbour,
+##   MEDIUM  a step up from LOW, not a jump: SSAO (contact shadows), the sky mirrored in the
+##           water, longer shadows, and the 3D view at 75%; SMAA instead of MSAA (in Godot 4.6
+##           Forward+ the screen-space effects and SDFGI don't show at all with MSAA on:
+##           measured, zero pixel difference)
+##   HIGH    full size, the fine sea mesh, SSIL (screen-space bounce light) and SDFGI: real-time global illumination from the static scene (harbour,
 ##           quays) with sky light, at half resolution (project.godot); a few ms more on an
 ##           RTX 3060-class GPU at 1440p
 ## Godot 4.6 has no hardware ray-traced lighting; SDFGI is its real-time GI for large,
@@ -25,7 +26,7 @@ enum AA { AUTO, OFF, FXAA, SMAA, TAA, TAA_SMAA, MSAA_2X, MSAA_4X, MSAA_8X }
 const AA_NAMES := ["Auto", "Off", "FXAA", "SMAA", "TAA", "TAA + SMAA", "MSAA 2x", "MSAA 4x", "MSAA 8x"]
 
 ## Size the 3D view is drawn at, per axis, before scaling up to the window (FSR 1). The interface
-## stays sharp. 0 = AUTO: 67% on LOW, full size otherwise.
+## stays sharp. 0 = AUTO: 67% on LOW, 75% on MEDIUM, full size on HIGH.
 const SCALES : Array[float] = [0.0, 1.0, 0.75, 0.67, 0.5]
 const SCALE_NAMES := ["Auto", "100%", "75%", "67%", "50%"]
 
@@ -44,7 +45,7 @@ static func apply(env : Environment, viewport : Viewport, level : Level, aa := A
 	env.ssao_enabled = level >= Level.MEDIUM
 	env.ssao_radius = 1.5
 	env.ssao_intensity = 1.5
-	env.ssil_enabled = level >= Level.MEDIUM
+	env.ssil_enabled = level >= Level.HIGH
 	env.ssil_radius = 6.0
 	env.ssil_intensity = 0.8
 	env.sdfgi_enabled = level >= Level.HIGH
@@ -115,16 +116,22 @@ static func apply_aa(viewport : Viewport, level : Level, aa : AA) -> void:
 	viewport.use_taa = aa == AA.TAA or aa == AA.TAA_SMAA
 
 static func apply_scale(viewport : Viewport, level : Level, scale := 0.0) -> void:
-	if scale <= 0.0: scale = 0.67 if level == Level.LOW else 1.0
+	if scale <= 0.0: scale = [0.67, 0.75, 1.0][level]
 	viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if scale < 1.0 else Viewport.SCALING_3D_MODE_BILINEAR
 	viewport.scaling_3d_scale = scale
 
-## The sea's mesh: 0.25 m vertex spacing near the camera (330 000 vertices), or 1 m (24 000) on
-## LOW. The waves that move the surface are metres long, and the ripples come from the normal
+## The sea's mesh: 0.25 m vertex spacing near the camera (330 000 vertices), or 1 m (24 000)
+## below HIGH. The waves that move the surface are metres long, and the ripples come from the normal
 ## maps, so the difference hardly shows; drawing the fine one is most of an integrated GPU's frame.
 static func apply_water(water : Node, level : Level) -> void:
-	var quality : int = water.MeshQuality.LOW if level == Level.LOW else water.MeshQuality.HIGH
+	var quality : int = water.MeshQuality.LOW if level < Level.HIGH else water.MeshQuality.HIGH
 	if water.mesh_quality != quality: water.mesh_quality = quality # rebuilds the mesh
+
+## The followed ship's own waves: 256 m around her in 0.5 m cells, or 1 m on LOW, a quarter of the
+## work. Her waves are metres long either way.
+static func apply_ship_waves(waves : ShipWaves, level : Level) -> void:
+	if level == Level.LOW: waves.set_grid(256, 1.0)
+	else: waves.set_grid(512, 0.5)
 
 ## True when this combination loses the lighting effects (MSAA with MEDIUM/HIGH).
 static func aa_hides_lighting(level : Level, aa : AA) -> bool:

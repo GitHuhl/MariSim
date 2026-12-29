@@ -7,7 +7,8 @@ extends SceneTree
 ## Per scene and lighting preset it reports the time of a whole frame, the graphics card's time
 ## for the view itself, and the time in scripts and physics. It also times one wave layer
 ## update on its own, and counts how many of them the game runs per simulated second: the two
-## multiplied are what the moving sea costs.
+## multiplied are what the moving sea costs. The followed ship's own waves, one step a frame, are
+## timed on their own too: on LOW's grid and the other presets', in open water and near a coast.
 ##
 ## With `--play SECONDS` (and without --fixed-fps) it runs both scenes in real time instead, as
 ## the game starts them on this machine, and reports the frame rate a player gets. That is lower
@@ -16,7 +17,7 @@ extends SceneTree
 ##
 ## Results go to the file after `--out`, one `name <tab> value <tab> unit` per line.
 ## Other options (after `--`): --frames N, --warmup N, --level LOW|MEDIUM|HIGH,
-## --scene ocean|harbour|waves (waves: only the wave layer update).
+## --scene ocean|harbour|waves (waves: only the wave timings).
 
 const FPS := 60.0 # simulated frames per second (--fixed-fps)
 const SIZE := Vector2i(1920, 1080) # rendered size, whatever the window manager does to the window
@@ -73,7 +74,9 @@ func _run() -> void:
 		for level : String in GraphicsQuality.Level.keys():
 			if not only_level.is_empty() and level != only_level: continue
 			if not await _bench_scene(scene_name, level): return quit(1)
-	if play <= 0.0 and only_scene in ["", "waves"]: await _bench_wave_layer()
+	if play <= 0.0 and only_scene in ["", "waves"]:
+		await _bench_wave_layer()
+		await _bench_ship_waves()
 
 	if not out_path.is_empty():
 		var f := FileAccess.open(out_path, FileAccess.WRITE)
@@ -205,6 +208,35 @@ func _bench_wave_layer() -> void:
 		rd.capture_timestamp("bench waves end")
 	_report("wave_layer_update_gpu", _percentile(ms, 0.5), "ms")
 	gen.queue_free()
+
+## Graphics card time of one step of a ship's own waves.
+func _bench_ship_waves() -> void:
+	var rd := RenderingServer.get_rendering_device()
+	for grid in [["low", 256, 1.0], ["high", 512, 0.5]]:
+		for coast in [false, true]:
+			var waves := WakeWaves.new()
+			waves.setup(grid[1], grid[2], 1.0 / FPS, 200.0)
+			# What a coastline costs is the four depths it makes the solver work at.
+			if coast: waves.depth_levels = PackedFloat64Array([0.5, 2.0, 8.0, 200.0])
+			var mark := "bench ship waves %s %s" % [grid[0], coast]
+			var ms := PackedFloat64Array()
+			var last_frame := -1
+			while ms.size() < LAYER_SAMPLES:
+				await process_frame
+				var captured := rd.get_captured_timestamps_frame()
+				if captured != last_frame:
+					last_frame = captured
+					var begin := -1
+					for i in rd.get_captured_timestamps_count():
+						var name := rd.get_captured_timestamp_name(i)
+						if name == mark + " begin": begin = rd.get_captured_timestamp_gpu_time(i)
+						elif name == mark + " end" and begin >= 0:
+							ms.append((rd.get_captured_timestamp_gpu_time(i) - begin) / 1e6 / LAYER_BATCH)
+				rd.capture_timestamp(mark + " begin")
+				for k in LAYER_BATCH: waves.step([])
+				rd.capture_timestamp(mark + " end")
+			_report("ship_waves_%s_%s_gpu" % [grid[0], "coast" if coast else "sea"], _percentile(ms, 0.5), "ms")
+			waves.free_resources()
 
 func _percentile(values : PackedFloat64Array, p : float) -> float:
 	var v := values.duplicate()
