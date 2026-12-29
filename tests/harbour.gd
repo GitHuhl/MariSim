@@ -10,6 +10,7 @@ const QUAY_X := 32.0 # m, relative to ORIGIN
 const BEACH_X := -45.0
 const TURBO_FRAMES := 20 # 2 s each
 const VIEW_FRAMES := 30
+const RUN_UP := 60.0 # s
 
 @onready var main := $Main
 @onready var water := $Main/Water
@@ -34,8 +35,6 @@ func _ready() -> void:
 		params.wind_speed = maxf(2.0, params.wind_speed * 0.4)
 	sim.set_origin(ORIGIN[0], ORIGIN[1], ORIGIN[2])
 	water.set_origin_offset(ORIGIN[0], ORIGIN[2])
-	for params in water.parameters:
-		sim.add_ocean_cascade(params, water.map_size)
 
 	# 400 m x 700 m at 1 m: quay, beach, a rubble breakwater off the quay, 14 m deep channel.
 	var ox : float = ORIGIN[0]
@@ -54,16 +53,20 @@ func _ready() -> void:
 		push_error(pack.report())
 		get_tree().quit(1)
 		return
-	ship_id = pack.spawn(sim, PackedFloat64Array([ox - 5.0, 0.0, oz + 60.0]), 0.0)
+	ship_id = pack.spawn(sim, PackedFloat64Array([ox - 5.0, 0.0, oz + 120.0]), 0.0)
 	ship = pack.instantiate_visual()
 	add_child(ship)
 	add_child(spray)
 	add_child(wake)
 	wake.track(sim, ship_id)
+	# Bring her in with way on: from rest, the swell sets her down the channel before she
+	# steers. She gathers way on flat water; the swell starts when she's up to harbour speed.
 	sim.set_body_controls(ship_id, 0.6, 0.0) # harbour speed: the pack's propeller and rudder (MMG)
-	for i in int(30.0 / sim.get_fixed_dt()): # get under way
+	for i in int(RUN_UP / sim.get_fixed_dt()):
 		_helmsman()
 		sim.step()
+	for params in water.parameters:
+		sim.add_ocean_cascade(params, water.map_size)
 
 	add_child(ship_waves)
 	ship_waves.ramp_seconds = 6.0

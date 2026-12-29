@@ -3,10 +3,10 @@ extends ShipScene
 ## mooring lines. Drive her yourself, or let the pilot take her out to sea and back to her
 ## berth.
 ##
-## Keys (see ShipScene): W/S engine order, A/D helm, Space stop + midships, P pilot on/off;
-## views 1 orbit (hold the right mouse button to orbit, wheel/R/F distance, Q/E turn), 2 helm
+## Keys (see ShipScene): W/S engine order, A/D helm, Space stop + midships, P pilot on/off
+## (any order given by hand takes over from the pilot), L let go the mooring lines; views 1 orbit (hold the right mouse button to orbit, wheel/R/F distance, Q/E turn), 2 helm
 ## (right mouse button looks around), 3 on foot (WASD, Shift, Space, mouse; the ship's keys
-## pause while you walk); Tab HUD bar, G lighting preset, F1 settings (lighting,
+## pause while you walk); Tab HUD, G lighting preset, F1 settings (lighting,
 ## anti-aliasing, weather).
 ## Run: godot4 --path . res://scenes/harbour_slice.tscn
 
@@ -64,16 +64,26 @@ func _ready() -> void:
 	GraphicsQuality.dynamic_gi(props)
 
 func _controls(dt : float) -> void:
-	if autopilot:
-		pilot.update(dt) # gives the ship its orders every step
-	else:
-		super(dt)
+	if autopilot: pilot.update(dt) # gives the ship its orders every step
 
-func _manual() -> bool:
-	return not autopilot
+func _has_autopilot() -> bool:
+	return true
+
+func _toggle_autopilot() -> void:
+	if autopilot: _take_over()
+	else: autopilot = true
+
+func _take_over() -> void:
+	if not autopilot: return
+	autopilot = false
+	pilot.stand_down()
 
 func _pilot_text() -> String:
-	return "AUTOPILOT: %s" % HarbourPilot.Phase.keys()[pilot.phase] if autopilot else "MANUAL"
+	return "Autopilot: %s (P)" % String(HarbourPilot.Phase.keys()[pilot.phase]).to_lower().replace("_", " ") if autopilot else "Manual (P)"
+
+func _aux_text(st : Dictionary) -> String:
+	if not autopilot and pilot.is_fast(): return "Moored: L lets go   " + super(st)
+	return super(st)
 
 func _sync() -> void:
 	view.update(sim.get_origin())
@@ -100,6 +110,10 @@ func _sync() -> void:
 
 func _ship_key(event : InputEventKey) -> void:
 	if event.physical_keycode == KEY_P and not event.echo:
-		autopilot = not autopilot
+		_toggle_autopilot()
+		return
+	if event.physical_keycode == KEY_L and not event.echo:
+		_take_over()
+		pilot.let_go_lines()
 		return
 	super(event)

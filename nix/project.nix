@@ -48,7 +48,9 @@ let
   };
 
   # Pure C++ unit tests for native/src/{ocean,physics} (no Godot needed).
-  nativeTests = pkgs.stdenv.mkDerivation {
+  # nativeTests.withoutSky leaves out the checks that need the sky dataset, and its download.
+  nativeTests = mkNativeTests skyDataset // { withoutSky = mkNativeTests "--no-dataset"; };
+  mkNativeTests = sky: pkgs.stdenv.mkDerivation {
     pname = "marisim-native-tests";
     version = "0.1.0";
     src = lib.fileset.toSource {
@@ -68,7 +70,7 @@ let
       ./test_ocean | tee test_ocean.log
       ./test_physics | tee test_physics.log
       ./test_wake_waves | tee test_wake_waves.log
-      ./test_sky ${skyDataset} | tee test_sky.log
+      ./test_sky ${sky} | tee test_sky.log
       runHook postBuild
     '';
     installPhase = ''
@@ -197,6 +199,10 @@ let
       mkdir -p "$out/ocean"
       gd --resolution 1280x720 --fixed-fps 30 --quit-after 1000 \
         --write-movie "$out/ocean/frame.png" res://tests/open_ocean.tscn 2>&1 | tee -a "$log"
+
+      echo ">> on-screen controls: wheel, levers, keys, taking over from the autopilot -> $out/hud"
+      mkdir -p "$out/hud"
+      MARISIM_HUD_OUT="$out/hud" gd --resolution 1280x720 --fixed-fps 30 res://tests/hud.tscn 2>&1 | tee -a "$log"
 
       echo ">> physical sky: Prague sky model through a day (noon to night) -> $out/sky"
       mkdir -p "$out/sky"

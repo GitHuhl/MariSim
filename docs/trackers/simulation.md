@@ -9,19 +9,17 @@ MariSim is strong on one ship moving through water and thin on the world around 
 - **Basic:** a simple stand-in.
 - **Missing:** not simulated.
 
-## At a glance
+## Biggest gaps
 
-Of 45 aspects: 5 solid, 10 partial, 15 basic, 15 missing.
-
-| Area | Solid | Partial | Basic | Missing | Biggest gap |
-| --- | --- | --- | --- | --- | --- |
-| Sea and waves | 1 | 2 | 2 | 2 | Tides and currents |
-| Ship motion and propulsion | 1 | 5 | 3 | 2 | Damage and flooding |
-| Harbour work | 0 | 2 | 1 | 2 | Lines and tugs you can work yourself |
-| World and other ships | 0 | 0 | 3 | 3 | Other ships |
-| Weather and sky | 1 | 0 | 2 | 2 | Weather that changes by itself |
-| Bridge, sound and life aboard | 0 | 1 | 3 | 3 | Radar and charts |
-| Simulation core | 2 | 0 | 1 | 1 | Save and load |
+| Area | Biggest gap |
+| --- | --- |
+| Sea and waves | Tides and currents |
+| Ship motion and propulsion | Damage and flooding |
+| Harbour work | Lines and tugs you can work yourself |
+| World and other ships | Other ships |
+| Weather and sky | Weather that changes by itself |
+| Bridge, sound and life aboard | Radar and charts |
+| Simulation core | Save and load |
 
 ## What to fill first
 
@@ -65,7 +63,7 @@ This order is a recommendation, not a decision, and starts after the architectur
 
 | Aspect | Status | What the simulation does today | What is missing |
 | --- | --- | --- | --- |
-| Mooring lines | Partial | Lines stretch, are hove in by winch and break when overloaded. | Only the autopilot can handle them. Their positions come from ship length, not from the model. |
+| Mooring lines | Partial | Lines stretch, are hove in by winch and break when overloaded. | Players can let them go, but only the autopilot can make them fast. Their positions come from ship length, not from the model. |
 | Tugs | Basic | Two tugs push or pull with a limited force and turn rate. | Only the autopilot can order them. They have no hull physics or towlines of their own. |
 | Quays, fenders and grounding | Partial | The hull rests on fenders, slides along quays and grounds on the seabed. | Consequences: no contact causes damage. |
 | Anchoring | Missing | Nothing | Anchor, chain, holding ground, dragging |
