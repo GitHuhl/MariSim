@@ -1,6 +1,7 @@
 class_name GraphicsQuality extends RefCounted
 ## Lighting presets for the scene's Environment and viewport (render-side only).
-##   LOW     no screen-space or global illumination, 2x MSAA (integrated GPUs, software rendering)
+##   LOW     no screen-space or global illumination, 2x MSAA, a coarser sea mesh, and the 3D view
+##           drawn at 67% size and scaled up (integrated GPUs, software rendering)
 ##   MEDIUM  SSAO + SSIL: contact shadows and screen-space bounce light, ~1-2 ms on a mid GPU;
 ##           SMAA instead of MSAA (in Godot 4.6 Forward+ the screen-space effects and SDFGI
 ##           don't show at all with MSAA on: measured, zero pixel difference)
@@ -22,6 +23,11 @@ enum Level { LOW, MEDIUM, HIGH }
 ## the smoothest (and steadies SDFGI noise) but can smear fast-moving wave detail.
 enum AA { AUTO, OFF, FXAA, SMAA, TAA, TAA_SMAA, MSAA_2X, MSAA_4X, MSAA_8X }
 const AA_NAMES := ["Auto", "Off", "FXAA", "SMAA", "TAA", "TAA + SMAA", "MSAA 2x", "MSAA 4x", "MSAA 8x"]
+
+## Size the 3D view is drawn at, per axis, before scaling up to the window (FSR 1). The interface
+## stays sharp. 0 = AUTO: 67% on LOW, full size otherwise.
+const SCALES : Array[float] = [0.0, 1.0, 0.75, 0.67, 0.5]
+const SCALE_NAMES := ["Auto", "100%", "75%", "67%", "50%"]
 
 const WATER_MAT := preload('res://assets/water/mat_water.tres')
 const WATER_RENDER_MODE := "render_mode world_vertex_coords;"
@@ -107,6 +113,18 @@ static func apply_aa(viewport : Viewport, level : Level, aa : AA) -> void:
 	viewport.screen_space_aa = {AA.FXAA: Viewport.SCREEN_SPACE_AA_FXAA, AA.SMAA: Viewport.SCREEN_SPACE_AA_SMAA,
 			AA.TAA_SMAA: Viewport.SCREEN_SPACE_AA_SMAA}.get(aa, Viewport.SCREEN_SPACE_AA_DISABLED)
 	viewport.use_taa = aa == AA.TAA or aa == AA.TAA_SMAA
+
+static func apply_scale(viewport : Viewport, level : Level, scale := 0.0) -> void:
+	if scale <= 0.0: scale = 0.67 if level == Level.LOW else 1.0
+	viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if scale < 1.0 else Viewport.SCALING_3D_MODE_BILINEAR
+	viewport.scaling_3d_scale = scale
+
+## The sea's mesh: 0.25 m vertex spacing near the camera (330 000 vertices), or 1 m (24 000) on
+## LOW. The waves that move the surface are metres long, and the ripples come from the normal
+## maps, so the difference hardly shows; drawing the fine one is most of an integrated GPU's frame.
+static func apply_water(water : Node, level : Level) -> void:
+	var quality : int = water.MeshQuality.LOW if level == Level.LOW else water.MeshQuality.HIGH
+	if water.mesh_quality != quality: water.mesh_quality = quality # rebuilds the mesh
 
 ## True when this combination loses the lighting effects (MSAA with MEDIUM/HIGH).
 static func aa_hides_lighting(level : Level, aa : AA) -> bool:

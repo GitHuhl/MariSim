@@ -34,6 +34,7 @@ var hud := ShipHud.new()
 var settings := SettingsPanel.new()
 var graphics := GraphicsQuality.Level.LOW
 var aa := GraphicsQuality.AA.AUTO
+var render_scale := 0.0 ## 3D resolution (GraphicsQuality.SCALES); 0: the lighting level's
 var max_rudder_deg := 35.0
 var throttle := 0.0
 var helm := 0.0
@@ -73,9 +74,8 @@ func _begin_ship(obstacles : WakeObstacles = null, vessel_paths := PackedStringA
 	var saved := SettingsPanel.load_lighting()
 	graphics = (saved if saved >= 0 else GraphicsQuality.auto_level()) as GraphicsQuality.Level
 	aa = SettingsPanel.load_aa()
-	GraphicsQuality.apply(_environment(), get_viewport(), graphics, aa)
-	GraphicsQuality.apply_shadows(main.get_node("Sun"), graphics)
-	GraphicsQuality.apply_shadows(sky.moon_light, graphics)
+	render_scale = SettingsPanel.load_scale()
+	apply_graphics()
 	GraphicsQuality.exclude_from_gi(water) # follows the camera, displaced in the shader
 	GraphicsQuality.dynamic_gi(ship)
 	# The ship views drive the camera; the scene's free-fly camera script stays out of it.
@@ -91,6 +91,10 @@ func _begin_ship(obstacles : WakeObstacles = null, vessel_paths := PackedStringA
 	add_child(wake)
 	wake.track(sim, ship_id)
 	add_child(far)
+	# Each redraws a 2048 x 2048 map: take turns.
+	wake.redraw_every = 2
+	far.redraw_every = 2
+	far.redraw_phase = 1
 	add_child(spray)
 	for n in [wake, far, spray]: GraphicsQuality.exclude_from_gi(n)
 	add_child(settings)
@@ -99,14 +103,23 @@ func _begin_ship(obstacles : WakeObstacles = null, vessel_paths := PackedStringA
 	settings.show_wave_height(Weather.measure_hs(sim, com[0], com[2]))
 	settings.lighting_changed.connect(func(level):
 		graphics = level
-		GraphicsQuality.apply(_environment(), get_viewport(), graphics, aa)
-		GraphicsQuality.apply_shadows(main.get_node("Sun"), graphics)
-		GraphicsQuality.apply_shadows(sky.moon_light, graphics))
+		apply_graphics())
 	settings.aa_changed.connect(func(a):
 		aa = a
 		GraphicsQuality.apply_aa(get_viewport(), graphics, aa))
+	settings.scale_changed.connect(func(s):
+		render_scale = s
+		GraphicsQuality.apply_scale(get_viewport(), graphics, render_scale))
 	settings.weather_changed.connect(apply_weather)
 	settings.vessel_chosen.connect(_vessel_chosen)
+
+## Put `graphics`, `aa` and `render_scale` into effect.
+func apply_graphics() -> void:
+	GraphicsQuality.apply(_environment(), get_viewport(), graphics, aa)
+	GraphicsQuality.apply_scale(get_viewport(), graphics, render_scale)
+	GraphicsQuality.apply_water(water, graphics)
+	GraphicsQuality.apply_shadows(main.get_node("Sun"), graphics)
+	GraphicsQuality.apply_shadows(sky.moon_light, graphics)
 
 func _environment() -> Environment:
 	return main.get_node("Environment").environment
@@ -189,9 +202,7 @@ func _unhandled_input(event : InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed): return # held keys repeat (engine, helm)
 	if event.physical_keycode == KEY_G and not event.echo:
 		graphics = ((graphics + 1) % GraphicsQuality.Level.size()) as GraphicsQuality.Level
-		GraphicsQuality.apply(_environment(), get_viewport(), graphics, aa)
-		GraphicsQuality.apply_shadows(main.get_node("Sun"), graphics)
-		GraphicsQuality.apply_shadows(sky.moon_light, graphics)
+		apply_graphics()
 		settings.set_lighting(graphics)
 		return
 	if cams.mode == ShipCameras.Mode.WALK: return # WASD and Space walk

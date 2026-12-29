@@ -61,7 +61,7 @@ let
       usage: marisim-bench [--core] [--frames N]
         Times the physics and the graphics on this machine and compares with the last run.
         --core      physics only (a few seconds, opens no window)
-        --frames N  frames measured per scene and lighting preset (default 600)
+        --frames N  frames measured per scene and lighting preset (default 300)
       EOT
       }
       graphics=1
@@ -86,15 +86,21 @@ let
       if [ "$graphics" = 1 ]; then
         echo "Timing the graphics. A window opens; leave it alone until it closes..."
         # A fixed sky, and settings kept apart from the game's, so every run draws the same.
-        if ! MARISIM_SKY_DATASET=/nonexistent XDG_DATA_HOME="$state/godot" \
-            ${lib.getExe withGraphics} godot4 --path ${gameData}/share/marisim -s ${../bench/graphics.gd} \
-              --windowed --resolution 1920x1080 --fixed-fps 60 --disable-vsync --audio-driver Dummy \
-              -- --out "$now/graphics" "''${extra[@]}" > "$now/log" 2>&1 || [ ! -s "$now/graphics" ]; then
-          tail -n 40 "$now/log" >&2
-          echo "marisim-bench: the graphics benchmark failed" >&2; exit 1
-        fi
+        draw() { # draw <result file> <godot and script options>...
+          out="$1"; shift
+          if ! MARISIM_SKY_DATASET=/nonexistent XDG_DATA_HOME="$state/godot" \
+              ${lib.getExe withGraphics} godot4 --path ${gameData}/share/marisim -s ${../bench/graphics.gd} \
+                --windowed --resolution 1920x1080 --disable-vsync --audio-driver Dummy \
+                "$@" > "$now/log" 2>&1 || [ ! -s "$out" ]; then
+            tail -n 40 "$now/log" >&2
+            echo "marisim-bench: the graphics benchmark failed" >&2; exit 1
+          fi
+          cat "$out" >> "$now/result"
+        }
+        # First as a player gets it, in real time; then every preset, frame by frame.
+        draw "$now/play" -- --out "$now/play" --play 8
+        draw "$now/graphics" --fixed-fps 60 -- --out "$now/graphics" "''${extra[@]}"
         grep -E '^graphics card:' "$now/log"
-        cat "$now/graphics" >> "$now/result"
       fi
 
       # Compare with the newest earlier run, then keep this one.
