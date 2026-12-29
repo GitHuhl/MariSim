@@ -90,6 +90,7 @@ GPU. It fails on any script, shader or engine error. In order:
 | Bridge view, and walking, jumping and falling overboard | `ship_cameras.gd` |
 | The same harbour trip, rendered | `slice.tscn` |
 | Speed trial, weather changes and anti-aliasing modes | `open_ocean.tscn` |
+| The wheel, levers and keys, and taking over from the autopilot | `hud.tscn` |
 | The sky from noon to night, full Moon and new Moon | `sky.tscn` |
 | Ship waves, surf and wake in a harbour channel | `harbour.tscn` |
 | Restarting a scene gives the same sea and fog (`gameTests` only) | `restart.gd` |

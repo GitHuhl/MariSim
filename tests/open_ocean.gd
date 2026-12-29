@@ -17,7 +17,7 @@ func _ready() -> void:
 	scene.ship_waves_enabled = false # the eWave grid can't keep up at 20x on lavapipe
 	scene.time_scale = 20.0
 	add_child(scene)
-	scene.throttle = 1.0
+	scene.sim.set_body_controls(scene.ship_id, 1.0, 0.0)
 
 func _process(_delta : float) -> void:
 	frame += 1
