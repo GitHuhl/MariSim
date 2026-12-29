@@ -64,7 +64,7 @@ keel) where it is shallower than 50 m.
 
 | Lighting | Adds | Default on |
 | --- | --- | --- |
-| Low | Nothing: no ambient occlusion or bounced light | Integrated and software GPUs |
+| Low | Nothing: no ambient occlusion or bounced light, and slightly less detailed ripples and foam | Integrated and software GPUs |
 | Medium | Ambient occlusion and screen-space bounced light | |
 | High | Medium plus global illumination (SDFGI) | Discrete GPUs |
 

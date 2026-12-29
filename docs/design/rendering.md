@@ -15,6 +15,16 @@ Findings on Godot 4.6 that shaped them:
 - The water follows the camera, so it is left out of global illumination. Ships and tugs receive
   bounced light and don't cause any.
 
+## Wave map size
+
+Low computes the wave maps at 512², Medium and High at 1024². The sea is the same at every size and so
+is the ship's motion (see [the ocean](ocean.md)). A smaller map leaves out the finest ripples and flecks
+of foam. 256² was tried too: up close the water looks smooth and the foam blurred.
+
+On a Radeon integrated graphics chip (RADV RENOIR), one layer at 1024² takes 9.1 ms, and three are
+updated per frame below 50 frames per second. 512² has a quarter of the texels; it hasn't been timed
+there yet.
+
 ## Shadows
 
 The sea receives shadows from ships and quays and casts none. The Sun and Moon both cast them: four
@@ -45,5 +55,5 @@ Two loops could spiral, with a slow frame causing more work for the next. Physic
 most 0.1 s per frame, and the ship-wave grid at most 2 steps. After that the simulation runs slower
 than real time and stays repeatable.
 
-To make it faster: turn off `ship_waves_enabled` on the scene, or lower `map_size` on the water to 512
-or 256. Neither changes the sea the ship feels.
+To make it faster: turn off `ship_waves_enabled` on the scene, or lower `map_size` on the water.
+Neither changes the sea the ship feels.

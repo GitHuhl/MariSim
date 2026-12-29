@@ -101,6 +101,16 @@ static func apply_shadows(sun : DirectionalLight3D, level : Level) -> void:
 	sun.directional_shadow_blend_splits = level != Level.LOW
 	sun.directional_shadow_fade_start = 0.85
 
+## Texels across each wave map. The sea is the same at every size, and so is the ship's motion:
+## a smaller map only leaves out the finest ripples and flecks of foam. At 512 a wave layer has a
+## quarter of the texels to compute, every frame.
+static func wave_map_size(level : Level) -> int:
+	return 512 if level == Level.LOW else 1024
+
+static func apply_water(water : Node, level : Level) -> void:
+	var size := wave_map_size(level)
+	if water.map_size != size: water.map_size = size # rebuilds the maps, so only on a change
+
 static func apply_aa(viewport : Viewport, level : Level, aa : AA) -> void:
 	if aa == AA.AUTO: aa = AA.MSAA_2X if level == Level.LOW else AA.SMAA
 	viewport.msaa_3d = {AA.MSAA_2X: Viewport.MSAA_2X, AA.MSAA_4X: Viewport.MSAA_4X, AA.MSAA_8X: Viewport.MSAA_8X}.get(aa, Viewport.MSAA_DISABLED)

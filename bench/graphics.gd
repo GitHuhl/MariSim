@@ -63,7 +63,11 @@ func _run() -> void:
 		for level : String in GraphicsQuality.Level.keys():
 			if not only_level.is_empty() and level != only_level: continue
 			if not await _bench_scene(scene_name, level): return quit(1)
-	if only_scene in ["", "waves"]: await _bench_wave_layer()
+	if only_scene in ["", "waves"]:
+		var sizes := {}
+		for level : GraphicsQuality.Level in GraphicsQuality.Level.values():
+			sizes[GraphicsQuality.wave_map_size(level)] = true
+		for map_size : int in sizes: await _bench_wave_layer(map_size)
 
 	if not out_path.is_empty():
 		var f := FileAccess.open(out_path, FileAccess.WRITE)
@@ -93,9 +97,7 @@ func _bench_scene(scene_name : String, level : String) -> bool:
 	# As the G key does; not the player's saved lighting and anti-aliasing.
 	scene.graphics = GraphicsQuality.Level[level]
 	scene.aa = GraphicsQuality.AA.AUTO
-	GraphicsQuality.apply(scene._environment(), root, scene.graphics, scene.aa)
-	GraphicsQuality.apply_shadows(scene.main.get_node("Sun"), scene.graphics)
-	GraphicsQuality.apply_shadows(scene.sky.moon_light, scene.graphics)
+	scene._apply_graphics()
 	_count_layer_updates(scene.water.wave_generator)
 	var last_node := LastNode.new()
 	scene.add_child(last_node)
@@ -136,11 +138,11 @@ func _count_layer_updates(gen : WaveGenerator) -> void:
 		layer_updates += 1
 		original.call(context, list, constants)
 
-## Graphics card time of one wave layer update at the game's resolution, with nothing else drawn.
-func _bench_wave_layer() -> void:
+## Graphics card time of one wave layer update at this map size, with nothing else drawn.
+func _bench_wave_layer(map_size : int) -> void:
 	var rd := RenderingServer.get_rendering_device()
 	var gen := WaveGenerator.new()
-	gen.map_size = 1024
+	gen.map_size = map_size
 	root.add_child(gen)
 	gen.init_gpu(2)
 	var params : Array[WaveCascadeParameters] = [WaveCascadeParameters.new(), WaveCascadeParameters.new()]
@@ -165,7 +167,9 @@ func _bench_wave_layer() -> void:
 			gen._update(list, k % 2, params)
 			gen.context.compute_list_end()
 		rd.capture_timestamp("bench waves end")
-	_report("wave_layer_update_gpu", _percentile(ms, 0.5), "ms")
+	# 1024 keeps the name it had when every preset used it, to compare with older runs.
+	var suffix := "" if map_size == 1024 else "_%d" % map_size
+	_report("wave_layer_update_gpu" + suffix, _percentile(ms, 0.5), "ms")
 	gen.queue_free()
 
 func _percentile(values : PackedFloat64Array, p : float) -> float:

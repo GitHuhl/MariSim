@@ -2,6 +2,7 @@ extends Node
 ## The sea you see is the sea the ships float on:
 ##  - while the ship scene runs at a frame rate that isn't a multiple of the physics rate, every
 ##    displacing wave cascade on the GPU shows SimWorld.get_render_time(), every frame;
+##  - the same after the graphics preset changes the size of the wave maps;
 ##  - the water as drawn (water.gdshader's own vertex stage, rendered top-down as heights)
 ##    matches SimWorld.get_ocean_height() 100, 300 and 700 m from the camera, and over a beach.
 ## Exit code 1 on failure. Run: godot4 --path . --fixed-fps 48 res://tests/surface_sync.tscn
@@ -31,6 +32,9 @@ func _ready() -> void:
 
 func _run() -> void:
 	await _check_times()
+	GraphicsQuality.apply_water(scene.water, GraphicsQuality.Level.LOW)
+	await _check_times()
+	scene.water.map_size = 256
 	# Freeze one moment: the physics sea is evaluated at the start of the last step.
 	scene.set_process(false)
 	scene.sim.step()
@@ -52,6 +56,7 @@ func _check_times() -> void:
 	var worst := 0.0
 	var control := 0.0
 	var uneven := 0.0
+	var size : int = scene.water.map_size
 	var last := 0.0
 	for f in RUN_FRAMES:
 		await get_tree().process_frame # emitted before _process: last frame's state
@@ -63,16 +68,16 @@ func _check_times() -> void:
 		for i in 2:
 			var p : WaveCascadeParameters = scene.water.parameters[i]
 			var gpu := rd.texture_get_data(scene.water.wave_generator.descriptors[&"displacement_map"].rid, i)
-			worst = maxf(worst, _texture_error(gpu, ocean.compute_reference_displacement(p, 256, p.time_offset + t)))
-			control = maxf(control, _texture_error(gpu, ocean.compute_reference_displacement(p, 256, p.time_offset + t + scene.sim.get_fixed_dt())))
+			worst = maxf(worst, _texture_error(gpu, ocean.compute_reference_displacement(p, size, p.time_offset + t)))
+			control = maxf(control, _texture_error(gpu, ocean.compute_reference_displacement(p, size, p.time_offset + t + scene.sim.get_fixed_dt())))
 	_check(uneven < 1e-6, "render time advances one frame per frame (off by %.4f ms at most)" % (1000.0 * uneven))
-	_check(worst < 0.005, "GPU waves show the render time: %.2f%% RMS off (one physics step off would be %.2f%%)" % [100.0 * worst, 100.0 * control])
+	_check(worst < 0.005, "GPU waves show the render time: %.2f%% RMS off at %d² (one physics step off would be %.2f%%)" % [100.0 * worst, size, 100.0 * control])
 	_check(control > 2.0 * worst, "this check can tell one physics step apart")
 
 func _texture_error(gpu : PackedByteArray, cpu : PackedFloat32Array) -> float:
 	var e2 := 0.0
 	var s2 := 0.0
-	for k in range(0, 256 * 256, 7):
+	for k in range(0, cpu.size() / 3, 7):
 		var c := cpu[k * 3 + 1]
 		var e := gpu.decode_half(k * 8 + 2) - c
 		e2 += e * e
