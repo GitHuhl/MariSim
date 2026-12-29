@@ -228,6 +228,8 @@ let
       ../main.gd.uid
       ../main.tscn
       ../LICENSE
+      ../licenses
+      ../native/thirdparty/pragueskymodel/LICENSE.txt
       ../addons
       ../assets
       ../scenes
