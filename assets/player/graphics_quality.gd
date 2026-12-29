@@ -90,12 +90,14 @@ static func refresh_water_sky(env : Environment) -> void:
 ## Sun shadows. main.tscn's light had them off (and set up soft: blur 5, normal bias 6.5, which
 ## lifts shadows off thin decks). Crisp, attached shadows out to a distance that covers the ship
 ## from the orbit camera; LOW uses two cascades over a shorter range.
+## The normal bias counts in shadow map texels. Below about 3, decks and quays shadow themselves in
+## stripes when the sun is low (docs/design/rendering.md).
 static func apply_shadows(sun : DirectionalLight3D, level : Level) -> void:
 	sun.shadow_enabled = true
 	sun.shadow_opacity = 1.0
 	sun.shadow_blur = 0.5
 	sun.shadow_bias = 0.03
-	sun.shadow_normal_bias = 0.8
+	sun.shadow_normal_bias = 3.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if level == Level.LOW else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.directional_shadow_max_distance = 200.0 if level == Level.LOW else 400.0
 	sun.directional_shadow_blend_splits = level != Level.LOW

@@ -20,6 +20,11 @@ Findings on Godot 4.6 that shaped them:
 The sea receives shadows from ships and quays and casts none. The Sun and Moon both cast them: four
 cascades over 400 m, or two over 200 m on Low.
 
+A low sun makes flat surfaces shadow themselves in stripes, because one texel of the shadow map then
+covers a long, sloping strip of deck. `shadow_normal_bias` lifts the lookup off the surface to prevent
+it. At 0.8 decks and quays were striped with the Sun 5 to 30° up. At 2 a faint pattern was left on the
+foredeck, and at 3 it is gone and shadows still meet what casts them. It costs no frame time.
+
 ## Views
 
 `assets/player/ship_cameras.gd` and `ship_walker.gd`
