@@ -40,6 +40,10 @@ Two details took work:
 A tug changing sides eases off before it swings round. Swinging with power on, two tugs once turned her
 39° in 20 seconds.
 
+When someone else gives an order the autopilot stands down: the tugs stop, and the ship's other
+[orders](manoeuvring.md#orders) and any fast lines stay as they are. Switched on again, it goes on
+from the same stage.
+
 ## Checks
 
 `tests/slice_headless.gd` runs the whole trip without graphics, about 30 simulated minutes in 30 s. It

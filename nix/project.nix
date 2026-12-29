@@ -203,6 +203,10 @@ let
       gd --resolution 1280x720 --fixed-fps 30 --quit-after 1000 \
         --write-movie "$out/ocean/frame.png" res://tests/open_ocean.tscn 2>&1 | tee -a "$log"
 
+      echo ">> on-screen controls: wheel, levers, keys, taking over from the autopilot -> $out/hud"
+      mkdir -p "$out/hud"
+      MARISIM_HUD_OUT="$out/hud" gd --resolution 1280x720 --fixed-fps 30 res://tests/hud.tscn 2>&1 | tee -a "$log"
+
       echo ">> physical sky: Prague sky model through a day (noon to night) -> $out/sky"
       mkdir -p "$out/sky"
       MARISIM_SKY_OUT="$out/sky" gd --resolution 1280x720 res://tests/sky.tscn 2>&1 | tee -a "$log"

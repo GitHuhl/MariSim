@@ -1271,6 +1271,80 @@ void test_thrusters() {
 	check(same_state(a.body(0).state, b.body(0).state), "thrusters: bit-identical between runs");
 }
 
+// Ship orders (orders.h): every driver writes one set, and World::step() carries it out.
+void test_orders() {
+	auto make = [](double shaft_offset, std::vector<Thruster> thrusters, bool engine = true) {
+		World w;
+		const HullMesh hull = make_ship_hull(ShipHullShape());
+		w.add_hull_body(hull, RHO * displaced_volume_at_draft(hull, 3.5), { 0, 4.5, 1.0 }, { 15, 15.6, 4.56 }, { 0, -3.5, 0 }, 0.0);
+		w.estimate_mmg(0, 3.5);
+		w.enable_mmg(0, 3.5);
+		w.body(0).propulsion.shaft_offset = shaft_offset;
+		if (!engine) {
+			w.body(0).propulsion.max_rpm = 0.0;
+		}
+		w.body(0).thrusters = thrusters;
+		list_units(w.body(0));
+		return w;
+	};
+	auto thruster = [](Thruster::Type type, double x, double z) {
+		Thruster t;
+		t.type = type;
+		t.position_hull = { x, 1.0, z };
+		return t;
+	};
+	{
+		World w = make(2.5, { thruster(Thruster::TUNNEL, 0, -20), thruster(Thruster::TUNNEL, 0, 20) });
+		HullBody &b = w.body(0);
+		check(b.orders.units.size() == 4, "orders: two engines, bow and stern thruster are four units", double(b.orders.units.size()), 4);
+		order_ahead(b, 0.5);
+		nudge_ahead(b, -0.2, -1);
+		nudge_ahead(b, 0.1);
+		nudge_helm(b, 0.2);
+		nudge_turn(b, 0.25);
+		w.step();
+		const Propulsion &p = b.propulsion;
+		check(std::abs(p.rpm_port_target - 0.4 * p.max_rpm) < 1e-9 && std::abs(p.rpm_stbd_target - 0.6 * p.max_rpm) < 1e-9,
+				"orders: split engines stay split when both are stepped", p.rpm_port_target / p.max_rpm, 0.4);
+		check(std::abs(p.rudder_target - 0.2 * p.max_rudder) < 1e-12, "orders: helm reaches the steering gear", p.rudder_target, 0.2 * p.max_rudder);
+		check(b.thrusters[0].command == 0.25 && b.thrusters[1].command == -0.25, "orders: a stern thruster turns her the same way as the bow one",
+				b.thrusters[1].command, -0.25);
+		b.thrusters.push_back(thruster(Thruster::AZIMUTH, 0, 20));
+		list_units(b);
+		check(b.orders.units.size() == 5 && b.orders.units[0].order == 0.4, "orders: relisting the units keeps their orders", b.orders.units[0].order, 0.4);
+		order_stop(b);
+		w.step();
+		check(p.rpm_port_target == 0.0 && p.rpm_stbd_target == 0.0 && p.rudder_target == 0.0 && b.thrusters[0].command == 0.0,
+				"orders: stop all", p.rpm_target, 0.0);
+	}
+	{
+		World w = make(0.0, {});
+		HullBody &b = w.body(0);
+		for (int i = 0; i < 7; ++i) {
+			nudge_ahead(b, 0.1);
+		}
+		for (int i = 0; i < 7; ++i) {
+			nudge_ahead(b, -0.1);
+		}
+		check(b.orders.units[0].order == 0.0, "orders: key steps come back to exactly stop", b.orders.units[0].order, 0.0);
+		order_unit(b, 0, 3.0);
+		check(b.orders.units[0].order == 1.0, "orders: clamped to full", b.orders.units[0].order, 1.0);
+	}
+	// Pods only: starboard helm turns the bow to starboard, whichever end the pod is at.
+	for (const double z : { 25.0, -20.0 }) {
+		World w = make(0.0, { thruster(Thruster::AZIMUTH, 0, z) }, false);
+		HullBody &b = w.body(0);
+		order_ahead(b, 1.0);
+		order_helm(b, 0.5);
+		for (int i = 0; i < 120 * 60; ++i) {
+			w.step();
+		}
+		const Mat3 r = b.rotation();
+		const double yaw = std::atan2(-r.m[0][2], r.m[2][2]) * 180.0 / M_PI;
+		check(yaw > 5.0, "orders: pods answer the helm", yaw, 5.0);
+	}
+}
+
 // Harbour work (step 9): mooring lines, tugs, quay and seabed contact.
 void test_harbour() {
 	auto ship = [](double depth_m) {
@@ -1406,6 +1480,7 @@ int main() {
 	test_mmg_in_world();
 	test_restricted_water();
 	test_thrusters();
+	test_orders();
 	test_added_mass_and_weather();
 	test_harbour();
 	std::printf("%s (%d failure%s)\n", failures ? "FAILED" : "OK", failures, failures == 1 ? "" : "s");

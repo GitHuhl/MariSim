@@ -62,7 +62,7 @@ This order is a recommendation, not a decision, and starts after the architectur
 
 | Aspect | Status | What the simulation does today | What is missing |
 | --- | --- | --- | --- |
-| Mooring lines | Partial | Lines stretch, are hove in by winch and break when overloaded. | Only the autopilot can handle them. Their positions come from ship length, not from the model. |
+| Mooring lines | Partial | Lines stretch, are hove in by winch and break when overloaded. | Players can let them go, but only the autopilot can make them fast. Their positions come from ship length, not from the model. |
 | Tugs | Basic | Two tugs push or pull with a limited force and turn rate. | Only the autopilot can order them. They have no hull physics or towlines of their own. |
 | Quays, fenders and grounding | Partial | The hull rests on fenders, slides along quays and grounds on the seabed. | Consequences: no contact causes damage. |
 | Anchoring | Missing | Nothing | Anchor, chain, holding ground, dragging |

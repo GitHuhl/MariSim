@@ -30,7 +30,7 @@ An arrow means "uses".
 | Path | What it holds |
 | --- | --- |
 | `native/src/ocean/` | Physics sea, ship-wave reference solver, turbulence, wave particles, obstacle field |
-| `native/src/physics/` | Fixed-step world, buoyancy, manoeuvring, thrusters, shallow water, lines, tugs, contact, wake recording, spray |
+| `native/src/physics/` | Fixed-step world, ship orders, buoyancy, manoeuvring, thrusters, shallow water, lines, tugs, contact, wake recording, spray |
 | `native/src/sky/` | Sky brightness and colour, positions of the Sun, Moon and stars |
 | `native/src/*.cpp` | Thin Godot classes over the above: `SimWorld`, `OceanSampler`, `WakeWaveSim`, `WakeObstacles`, `PragueSky`, `MariSimNative` |
 | `native/tests/` | C++ unit tests, built without Godot |
@@ -52,11 +52,11 @@ An arrow means "uses".
 
 1. Pass the frame's real time, at most 0.1 s, to `SimWorld.advance()`. A slow computer makes the
    simulation run slower than real time instead of piling up work.
-2. `advance()` runs the whole physics steps (1/120 s) that fit. Around each it calls back to give the
-   ship her orders and to let the ship-wave grid catch up.
+2. `advance()` runs the whole physics steps (1/120 s) that fit. Around each it calls back to let
+   the autopilot give its orders and the ship-wave grid catch up.
 3. Draw everything at one moment, `SimWorld.get_render_time()`: the water, sky, ship, wake, spray and
    distant waves.
-4. Update the camera and the status bar.
+4. Update the camera and the on-screen controls.
 
 Inside a step, C++ evaluates the sea, sums the forces on each body (buoyancy, damping,
 manoeuvring, wind, wave drift, lines, tugs, contact), moves it, and records its wake, spray and
@@ -98,7 +98,7 @@ The aim is that all custom code can be used outside Godot ([Vision](VISION.md#de
 | Loading and checking ships | GDScript (`assets/vessels/vessel_pack.gd`), in a Godot file format. Only the hull and stability maths is C++. |
 | Loading harbours | GDScript (`assets/harbour/harbour_data.gd`). The file format, GeoJSON, is neutral. |
 | Autopilot, weather presets, simulation loop | GDScript |
-| Cameras, walking, status bar, settings | GDScript |
+| Cameras, walking, on-screen controls, settings | GDScript |
 
 ## Adding something
 

@@ -1,8 +1,12 @@
 class_name ShipScene extends Node3D
 ## Shared by the playable ship scenes (harbour_slice, open_ocean): one ship from a vessel pack
-## on the ocean of main.tscn, its waves, wake and spray, the views (ShipCameras), the HUD bar,
-## the settings panel (F1: lighting, anti-aliasing, weather) and the ship's controls, on a
-## fixed physics step.
+## on the ocean of main.tscn, its waves, wake and spray, the views (ShipCameras), the HUD
+## with its wheel and levers, the settings panel (F1: lighting, anti-aliasing, weather) and the
+## ship's keys, on a fixed physics step.
+##
+## The ship's orders live in the simulation (SimWorld.set_body_unit() and friends): the keys,
+## the HUD's controls and an autopilot all write there, and the HUD shows what's there. Giving
+## an order by hand while an autopilot drives takes over from it (_take_over()).
 ##
 ## Keys: W/S engine order (twin screws: Shift+W/S port, Ctrl+W/S starboard), A/D helm (pod
 ## ships: the pods), Z/C bow thruster to port/starboard, X thrusters stop, Space stop all
@@ -11,7 +15,7 @@ class_name ShipScene extends Node3D
 ##
 ## A subclass builds the world in _ready() between _begin_world() and _begin_ship(), and may
 ## override _controls(dt) (called every physics step), _sync() (every frame), _pilot_text(),
-## _ship_key(event).
+## _take_over(), _ship_key(event).
 
 @export var ship_waves_enabled := true ## the eWave grid (heavy on software rendering)
 @export var time_scale := 1.0 ## simulated seconds per real second
@@ -35,15 +39,6 @@ var settings := SettingsPanel.new()
 var graphics := GraphicsQuality.Level.LOW
 var aa := GraphicsQuality.AA.AUTO
 var max_rudder_deg := 35.0
-var throttle := 0.0
-var helm := 0.0
-## Twin screws: each engine's order (-1..1); W/S set both, Shift+W/S port, Ctrl+W/S starboard.
-var twin := false
-var engine_port := 0.0
-var engine_stbd := 0.0
-## Tunnel (bow/stern) thrusters: one order for all (-1..1, + pushes the bow to starboard): Z/C/X.
-var tunnel := 0.0
-var _thrusters := [] # pack.thruster_settings(), in SimWorld's order
 
 ## Floating origin at `origin` (world x, y, z); the reference sea state is main.tscn's.
 func _begin_world(origin : Array) -> void:
@@ -70,9 +65,16 @@ func apply_weather() -> void:
 ## obstacles: the wave grid's coastline (null: open water).
 func _begin_ship(obstacles : WakeObstacles = null, vessel_paths := PackedStringArray(), vessel_names := PackedStringArray(), current_vessel := "") -> void:
 	max_rudder_deg = pack.propulsion_settings().get("max_rudder_deg", 35.0)
-	twin = pack.is_twin_screw()
-	_thrusters = pack.thruster_settings()
 	add_child(hud)
+	hud.setup(sim.get_body_units(ship_id), max_rudder_deg, _has_autopilot())
+	hud.helm_ordered.connect(func(helm):
+		_take_over()
+		sim.set_body_helm(ship_id, helm))
+	hud.unit_ordered.connect(func(unit, order):
+		_take_over()
+		sim.set_body_unit(ship_id, unit, order))
+	hud.stop_ordered.connect(_stop_all)
+	hud.pilot_pressed.connect(_toggle_autopilot)
 	var saved := SettingsPanel.load_lighting()
 	graphics = (saved if saved >= 0 else GraphicsQuality.auto_level()) as GraphicsQuality.Level
 	aa = SettingsPanel.load_aa()
@@ -130,20 +132,9 @@ func _process(delta : float) -> void:
 func _after_step(_dt : float) -> void:
 	if ship_waves_enabled: ship_waves.update()
 
-## Every physics step, before it: give the ship its orders. Default: the keyboard's.
+## Every physics step, before it: an autopilot gives its orders here.
 func _controls(_dt : float) -> void:
-	if not pack.has_propulsion(): return
-	sim.set_body_controls(ship_id, throttle, helm)
-	if twin: sim.set_body_engines(ship_id, engine_port, engine_stbd)
-	for i in _thrusters.size():
-		if _thrusters[i].type == "tunnel":
-			# Bow thrusters push the bow the ordered way; a stern thruster the opposite.
-			var at_bow : bool = (_thrusters[i].position as Vector3).z < 0.0
-			sim.set_body_thruster(ship_id, i, tunnel if at_bow else -tunnel)
-		else:
-			# Pods: the throttle drives them, the helm turns them (thrust to port swings the bow
-			# to starboard).
-			sim.set_body_thruster(ship_id, i, throttle, -helm * 45.0)
+	pass
 
 ## Everything drawn shows one moment, sim.get_render_time(): the sim's transforms, spray and
 ## wakes are already given at it.
@@ -162,30 +153,40 @@ func sync_visuals() -> void:
 func _sync() -> void:
 	pass
 
-## Who drives, for the HUD; null engine/helm orders show as "auto".
+## Who drives, for the HUD.
 func _pilot_text() -> String:
-	return "MANUAL" if pack.has_propulsion() else "NO PROPULSION (drifting)"
+	return "Manual" if pack.has_propulsion() else "No propulsion (drifting)"
 
-func _manual() -> bool:
-	return true
+func _has_autopilot() -> bool:
+	return false
+
+func _toggle_autopilot() -> void:
+	pass
+
+## The player gives an order: an autopilot that's driving lets go. The ship's orders stay as
+## they are, so she carries on from where it left off.
+func _take_over() -> void:
+	pass
+
+func _stop_all() -> void:
+	_take_over()
+	sim.stop_body(ship_id)
 
 func _hud() -> void:
 	var st := sim.get_body_state(ship_id)
 	var fwd := -ship.transform.basis.z # x east, -z north
-	var manual := _manual()
 	hud.show_state({
 		"pilot": _pilot_text(),
-		"engine": throttle if manual else null,
-		"rpm": st.get("rpm", 0.0),
-		"helm": helm if manual else null,
-		"max_rudder_deg": max_rudder_deg,
+		"units": sim.get_body_units(ship_id),
+		"helm": sim.get_body_helm(ship_id),
 		"rudder_deg": st.get("rudder_deg", 0.0),
 		"speed": st.get("surge", (st.velocity as Vector3).dot(fwd)), # through the water / over ground
 		"heading_deg": rad_to_deg(atan2(fwd.x, -fwd.z)),
-		"view": ["1 ORBIT", "2 HELM", "3 ON FOOT"][cams.mode],
+		"view": ["Orbit", "Helm", "On foot"][cams.mode],
 		"time": sky.clock_text() if sky.available and sky.enabled else "",
 		"aux": _aux_text(st),
-		"graphics": "%s / %s" % [GraphicsQuality.name_of(graphics), GraphicsQuality.AA_NAMES[aa]],
+		"graphics": "%s   F1: settings" % GraphicsQuality.name_of(graphics),
+		"controls": cams.mode != ShipCameras.Mode.WALK, # the mouse looks around there
 	})
 
 # --- input -----------------------------------------------------------------------------------
@@ -202,42 +203,32 @@ func _unhandled_input(event : InputEvent) -> void:
 
 ## Ship keys (outside the on-foot view).
 func _ship_key(event : InputEventKey) -> void:
+	if not pack.has_propulsion(): return
 	match event.physical_keycode:
 		KEY_W, KEY_S:
 			var step := 0.1 if event.physical_keycode == KEY_W else -0.1
-			if twin and event.shift_pressed:
-				engine_port = clampf(engine_port + step, -1.0, 1.0)
-			elif twin and event.ctrl_pressed:
-				engine_stbd = clampf(engine_stbd + step, -1.0, 1.0)
-			else:
-				throttle = clampf(throttle + step, -1.0, 1.0)
-				engine_port = throttle
-				engine_stbd = throttle
-		KEY_Z: tunnel = maxf(-1.0, tunnel - 0.25)
-		KEY_C: tunnel = minf(1.0, tunnel + 0.25)
-		KEY_X: tunnel = 0.0
-		KEY_A: helm = maxf(-1.0, helm - 0.2)
-		KEY_D: helm = minf(1.0, helm + 0.2)
+			var side := -1 if event.shift_pressed else (1 if event.ctrl_pressed else 0)
+			# With one engine on the centreline there are no sides to choose from.
+			if not sim.get_body_units(ship_id).any(func(u): return u.type != "tunnel" and u.side == side): side = 0
+			if side != 0: hud.linked = false
+			_take_over()
+			sim.nudge_body_engines(ship_id, step, side)
+		KEY_Z, KEY_C:
+			_take_over()
+			sim.nudge_body_thrusters(ship_id, 0.25 if event.physical_keycode == KEY_C else -0.25)
+		KEY_X:
+			_take_over()
+			sim.stop_body_thrusters(ship_id)
+		KEY_A, KEY_D:
+			_take_over()
+			sim.nudge_body_helm(ship_id, 0.2 if event.physical_keycode == KEY_D else -0.2)
 		KEY_SPACE:
-			throttle = 0.0
-			helm = 0.0
-			engine_port = 0.0
-			engine_stbd = 0.0
-			tunnel = 0.0
+			_stop_all()
 
-# Twin engines when split, thrusters when running, water under the keel when it's shoal.
+# Water under the keel when it's shoal.
 func _aux_text(st : Dictionary) -> String:
-	var parts : PackedStringArray = []
-	if twin and absf(engine_port - engine_stbd) > 1e-3:
-		parts.append("P %+d%% S %+d%%" % [roundi(engine_port * 100.0), roundi(engine_stbd * 100.0)])
-	for t in st.get("thrusters", []):
-		if absf(t.level) > 0.01:
-			parts.append("%s %d%% %s" % ["THR" if t.type == "tunnel" else "POD", roundi(absf(t.level) * 100.0),
-					("STBD" if t.level > 0.0 else "PORT") if t.type == "tunnel" else ("%+d°" % roundi(t.angle_deg))])
 	var depth : float = st.get("depth", 1e4)
-	if depth < 50.0:
-		parts.append("UKC %.1f m" % (depth - pack.loading.draft - float(st.get("squat", 0.0))))
-	return "  ".join(parts)
+	return "" if depth >= 50.0 else "Under keel %.1f m" % (depth - pack.loading.draft - float(st.get("squat", 0.0)))
 
 func _vessel_chosen(_path : String) -> void:
 	pass

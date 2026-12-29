@@ -14,6 +14,7 @@
 #include "harbour.h"
 #include "hydro.h"
 #include "mmg.h"
+#include "orders.h"
 #include "thrusters.h"
 #include "spray.h"
 #include "turbulence_source.h"
@@ -76,6 +77,7 @@ struct HullBody {
 	WakeTrail wake;
 	Propulsion propulsion;
 	std::vector<Thruster> thrusters; // tunnel thrusters, azimuth drives (thrusters.h)
+	ShipOrders orders; // what whoever drives has ordered (orders.h)
 	// Windage above the waterline: lateral and frontal projected areas (m^2) and the centre of
 	// the lateral area (hull frame). Zero areas: estimated from the hull when MMG is enabled.
 	double wind_lateral_area = 0.0, wind_frontal_area = 0.0;

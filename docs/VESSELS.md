@@ -128,7 +128,9 @@ A ship without any of these sections drifts. The name is yours; use one section 
 - **Twin screws:** two propeller sections with positions either side of the centreline, for example
   `position=Vector3(-2.5, 1.2, 14.5)` and `position=Vector3(2.5, 1.2, 14.5)`. Both take their
   diameter and rpm from the first section.
-- **Pods only:** with no propeller section, the helm turns the pods and the throttle drives them.
+- **Pods only:** with no propeller section, the helm turns the pods and the levers drive them.
+- The game draws a lever for each engine or pod and a slider for each tunnel thruster by itself. There
+  is nothing to set for the screen.
 - A tunnel thruster loses its effect as the ship speeds up: half at 1 m/s, a fifth at 2 m/s.
 
 ```ini
