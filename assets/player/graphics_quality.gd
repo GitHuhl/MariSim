@@ -105,7 +105,7 @@ static func apply_shadows(sun : DirectionalLight3D, level : Level) -> void:
 ## a smaller map only leaves out the finest ripples and flecks of foam. At 512 a wave layer has a
 ## quarter of the texels to compute, every frame.
 static func wave_map_size(level : Level) -> int:
-	return 512 if level == Level.LOW else 1024
+	return 1024 if level == Level.HIGH else 512
 
 static func apply_water(water : Node, level : Level) -> void:
 	var size := wave_map_size(level)

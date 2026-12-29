@@ -17,7 +17,7 @@ Findings on Godot 4.6 that shaped them:
 
 ## Wave map size
 
-Low computes the wave maps at 512², Medium and High at 1024². The sea is the same at every size and so
+Low and Medium compute the wave maps at 512², High at 1024². The sea is the same at every size and so
 is the ship's motion (see [the ocean](ocean.md)). A smaller map leaves out the finest ripples and flecks
 of foam. 256² was tried too: up close the water looks smooth and the foam blurred.
 
