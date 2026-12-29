@@ -111,7 +111,12 @@ let
     "slice"
     "vessels"
     "wake"
-  ] scene;
+  ] scene // {
+    ship_waves_low = test "ship_waves_low" ''
+      export MARISIM_WAVES_LOW=1
+      gd --fixed-fps 30 --resolution 640x360 res://tests/ship_waves.tscn
+    '';
+  };
 
   group = name: tests: pkgs.linkFarm "marisim-tests-${name}" tests;
 in

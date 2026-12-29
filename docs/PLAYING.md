@@ -75,15 +75,16 @@ and the view. In shallow water it adds the depth under the keel.
 | Lighting | Adds | Default on |
 | --- | --- | --- |
 | Low | Nothing: no ambient occlusion or bounced light; a coarser sea mesh | Integrated and software GPUs |
-| Medium | Ambient occlusion and screen-space bounced light | |
-| High | Medium plus global illumination (SDFGI) | Discrete GPUs |
+| Medium | Ambient occlusion, longer shadows and a slightly sharper picture | |
+| High | Medium plus bounced light, global illumination (SDFGI), a fine sea mesh and full resolution | Discrete GPUs |
 
 Anti-aliasing can be Auto, Off, FXAA, SMAA, TAA, TAA + SMAA, or MSAA 2x/4x/8x. Auto uses MSAA 2x
 with Low and SMAA otherwise. MSAA hides the Medium and High lighting effects in this Godot
 version, and the panel warns when you combine them.
 
 3D resolution draws the view smaller and scales it up (FSR), which makes a slow graphics card faster
-and the picture a little softer. Auto is 67% with Low and full size otherwise.
+and the picture a little softer. Auto is 67% with Low, 75% with Medium
+and full size with High.
 
 **Weather:** seven sea states from calm to storm, or your own wind speed and direction, wave
 height, swell and visibility. The ship feels the new sea too.

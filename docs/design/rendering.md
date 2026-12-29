@@ -54,8 +54,18 @@ What changed it:
 - **Wake mask and distant-wave map take turns.** Each is 2048², and each is now drawn every other frame.
 
 Two loops could spiral, with a slow frame causing more work for the next. Physics catches up at most
-0.1 s per frame, and the ship-wave grid is meant to take at most 2 steps. After that the simulation
-runs slower than real time and stays repeatable.
+0.1 s per frame; after that the simulation runs slower than real time and stays repeatable. The
+followed ship's own waves take one step per frame, as long as the frame was (at most 0.1 s). They
+used to take one per 1/60 s, up to six a frame, which hit harbours hardest: near a coast a step does
+its Fourier transforms for four water depths, and costs about 2.3 times as much as at sea. Low also
+runs them on 256 x 256 cells of 1 m instead of 512 x 512 of 0.5 m. With both, the wake still has the
+angle and wavelength of theory (`ship_waves_low` in the [tests](../BUILDING.md)).
+
+**Medium** is meant to be a step, not a jump. It used to turn on everything but global illumination,
+and took about three times as long as Low to draw. Measured one setting at a time on software
+rendering, the fine sea mesh was about half of the difference, full resolution about a fifth and
+screen-space bounced light a little less. All three now belong to High, and Medium takes about 1.5
+times as long as Low.
 
 To go further: lower `map_size` on the water to 512 or 256 (this also changes the sea the ship feels),
 or turn off `ship_waves_enabled` on the scene.

@@ -8,22 +8,22 @@ class_name ShipWaves extends Node
 ##   var waves := ShipWaves.new(); add_child(waves)
 ##   waves.setup(sim)
 ##   waves.track(ship_id, true)          # true: the grid follows this ship
-##   # every frame, after sim.advance():
+##   # every frame, after the physics:
 ##   waves.update()
 ##
-## Each wave step uses the hull's pose at the time update() is called, so call it every frame
-## (or, when fast-forwarding, after every step_dt of physics): steps taken in one call see the
-## same pose.
+## update() takes one wave step, however long the frame was: a step is ~20 passes over the grid
+## (~40 near a coast), and a slow graphics card that had to catch up with several would only
+## make the next frame slower. The solver is exact for any step length; what a longer step loses
+## is the hull's poses in between. When fast-forwarding, call it after every step_dt of physics.
 
 const WATER_MAT := preload('res://assets/water/mat_water.tres')
 
 @export var grid_size := 512 ## cells per side
 @export var cell := 0.5 ## m; 512 x 0.5 m covers 256 m
-@export var step_dt := 1.0 / 60.0 ## s
+@export var step_dt := 1.0 / 60.0 ## s; a step is a whole number of these
 @export var water_depth := 200.0 ## m
 @export var ramp_seconds := 3.0 ## sources fade in, so spawning doesn't ring the grid
-@export var max_steps_per_frame := 2 ## beyond this the waves skip ahead instead of catching up (each
-## step is ~20 dispatches over the grid: catching up on a slow GPU only makes the next frame slower)
+@export var longest_step := 6 ## step_dts in one step at most; beyond that the waves skip time
 ## Scales every hull source. The pressure-patch model puts the full draft at the surface, so
 ## short waves are probably on the generous side; tune against footage (docs/design/wakes.md).
 @export var amplitude := 1.0
@@ -32,7 +32,9 @@ var sim : SimWorld
 var waves := WakeWaves.new()
 var bodies := {} # id -> time first tracked
 var focus := -1
-var steps_done := 0
+var steps_done := 0 # step_dts since the sim's time 0
+var _obstacles : WakeObstacles
+var _levels := PackedFloat64Array()
 
 func setup(world : SimWorld) -> bool:
 	sim = world
@@ -42,7 +44,19 @@ func setup(world : SimWorld) -> bool:
 	WATER_MAT.set_shader_parameter(&'ship_turbulence', waves.turbulence_texture)
 	return true
 
+## Another grid while running, e.g. for another graphics preset. The waves start from calm.
+func set_grid(size : int, cell_size : float) -> void:
+	if size == grid_size and is_equal_approx(cell_size, cell): return
+	grid_size = size
+	cell = cell_size
+	if sim == null: return # setup() will use it
+	_unbind()
+	if setup(sim) and _obstacles != null: waves.set_obstacles(_obstacles, _levels)
+
 func _exit_tree() -> void:
+	_unbind()
+
+func _unbind() -> void:
 	# Unbind before the GPU texture is freed, or the water material references a dead texture.
 	WATER_MAT.set_shader_parameter(&'ship_waves', null)
 	WATER_MAT.set_shader_parameter(&'ship_turbulence', null)
@@ -50,6 +64,8 @@ func _exit_tree() -> void:
 
 ## Coastline/structures/bathymetry for the waves (step 7); see WakeWaves.set_obstacles.
 func set_obstacles(field : WakeObstacles, levels := PackedFloat64Array()) -> void:
+	_obstacles = field
+	_levels = levels
 	waves.set_obstacles(field, levels)
 
 func track(body_id : int, follow := false) -> void:
@@ -59,16 +75,14 @@ func track(body_id : int, follow := false) -> void:
 func update() -> void:
 	if sim == null: return
 	var target := int(floor(sim.get_time() / step_dt))
-	var todo := target - steps_done
-	if todo > max_steps_per_frame:
-		steps_done = target - max_steps_per_frame
-		todo = max_steps_per_frame
-	for k in todo:
-		_step()
+	var due := target - steps_done
+	if due > 0: _step(mini(due, longest_step) * step_dt)
+	steps_done = target
 	var origin := sim.get_origin()
 	WATER_MAT.set_shader_parameter(&'ship_waves_rect', waves.render_rect(origin[0], origin[2]))
 
-func _step() -> void:
+func _step(dt : float) -> void:
+	waves.dt = dt
 	if focus >= 0:
 		# Centre the grid behind the ship, where its wake is.
 		var s := sim.get_body_state(focus)
@@ -94,4 +108,3 @@ func _step() -> void:
 			patch.depth = d
 		patches.append(patch)
 	waves.step(patches, amplitude, turbulence)
-	steps_done += 1

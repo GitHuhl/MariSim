@@ -123,6 +123,7 @@ func apply_graphics() -> void:
 	GraphicsQuality.apply(_environment(), get_viewport(), graphics, aa)
 	GraphicsQuality.apply_scale(get_viewport(), graphics, render_scale)
 	GraphicsQuality.apply_water(water, graphics)
+	GraphicsQuality.apply_ship_waves(ship_waves, graphics)
 	GraphicsQuality.apply_shadows(main.get_node("Sun"), graphics)
 	GraphicsQuality.apply_shadows(sky.moon_light, graphics)
 
@@ -143,7 +144,7 @@ func _process(delta : float) -> void:
 		_controls(dt)
 		sim.step()
 		_accumulator -= dt
-		if ship_waves_enabled: ship_waves.update()
+	if ship_waves_enabled: ship_waves.update()
 	sync_visuals()
 
 ## Every physics step, before it: an autopilot gives its orders here.
