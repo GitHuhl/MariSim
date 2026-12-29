@@ -99,6 +99,9 @@ let
     wake_waves_gpu = gpuScript "wake_waves_gpu";
     obstacles_gpu = gpuScript "obstacles_gpu";
     restart = gpuScript "restart";
+    # A frame rate that isn't a multiple of the physics rate, on purpose.
+    surface_sync = test "surface_sync"
+      "gd --fixed-fps 48 --resolution 640x360 res://tests/surface_sync.tscn";
   };
 
   # Not here: the sky scene, which needs the 103 MB sky dataset (marisim-smoke runs it).
