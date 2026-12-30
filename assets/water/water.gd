@@ -6,9 +6,12 @@ extends MeshInstance3D
 const WATER_MAT := preload('res://assets/water/mat_water.tres')
 const SPRAY_MAT := preload('res://assets/water/mat_spray.tres')
 const WATER_MESH_HIGH := preload('res://assets/water/clipmap_high.obj')
-const WATER_MESH_LOW := preload('res://assets/water/clipmap_low.obj')
 
+## LOW: 1 m vertex spacing out to 64 m, then spacing in proportion to distance, about 86 000
+## vertices with the horizon. HIGH: 0.25 m near the camera, about 394 000.
 enum MeshQuality { LOW, HIGH }
+const LOW_HALF := 64 ## m
+const LOW_RATIO := 1.0 / 48.0 ## vertex spacing / distance
 
 @export_group('Wave Parameters')
 @export_color_no_alpha var water_color : Color = Color(0.1, 0.15, 0.18) :
@@ -40,20 +43,23 @@ enum MeshQuality { LOW, HIGH }
 	set(value):
 		map_size = value
 		_setup_wave_generator()
+		_update_scales_uniform() # half-texel offset
 
 @export var mesh_quality := MeshQuality.HIGH :
 	set(value):
 		mesh_quality = value
-		mesh = WATER_MESH_HIGH if mesh_quality == MeshQuality.HIGH else WATER_MESH_LOW
+		mesh = WATER_MESH_HIGH if mesh_quality == MeshQuality.HIGH else _low_mesh()
 		_build_horizon()
 
-## Water beyond the 512 m clipmap, out to this half-size (m). 0 disables it.
+## Water beyond the detailed mesh, out to this half-size (m). 0 disables it.
 @export var horizon_extent := 15000.0 :
 	set(value):
 		horizon_extent = value
 		_build_horizon()
 
 ## How many times the wave simulation should update per second.
+## With the physics clock (set_wave_time) only cascades without displacement (ripples) keep
+## this rate: waves that move the surface are recomputed every frame, in step with the ships.
 ## Note: This doesn't reduce the frame stutter caused by FFT calculation, only
 ##       minimizes GPU time taken by it!
 @export_range(0, 60) var updates_per_second := 50.0 :
@@ -73,6 +79,7 @@ var wave_time := -1.0
 var origin_offset := [0.0, 0.0]
 var time := 0.0
 var next_update_time := 0.0
+var _since_update : PackedFloat64Array # per cascade, s since its last update (physics clock only)
 
 var displacement_maps := Texture2DArrayRD.new()
 var normal_maps := Texture2DArrayRD.new()
@@ -87,7 +94,14 @@ func _ready() -> void:
 
 var _horizon : MeshInstance3D
 
-## Rings from the clipmap's edge (512 m square; 128 edge segments high, 64 low) to the horizon.
+func _low_mesh() -> PlaneMesh:
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(2 * LOW_HALF, 2 * LOW_HALF)
+	plane.subdivide_width = 2 * LOW_HALF - 1
+	plane.subdivide_depth = 2 * LOW_HALF - 1
+	return plane
+
+## Rings from the detailed mesh's edge (HIGH: 512 m square, 4 m spacing) to the horizon.
 func _build_horizon() -> void:
 	if not is_inside_tree(): return
 	if _horizon == null:
@@ -98,9 +112,13 @@ func _build_horizon() -> void:
 		add_child(_horizon)
 	_horizon.visible = horizon_extent > 256.0
 	if _horizon.visible:
-		_horizon.mesh = HorizonMesh.build(256.0, 128 if mesh_quality == MeshQuality.HIGH else 64, horizon_extent)
+		if mesh_quality == MeshQuality.HIGH: _horizon.mesh = HorizonMesh.build(256.0, 128, horizon_extent)
+		else: _horizon.mesh = HorizonMesh.build(float(LOW_HALF), 2 * LOW_HALF, horizon_extent, LOW_RATIO)
 
 func _process(delta : float) -> void:
+	if wave_time >= 0.0:
+		_update_driven(delta)
+		return
 	# Update waves once every 1.0/updates_per_second.
 	if updates_per_second == 0 or time >= next_update_time:
 		var target_update_delta := 1.0 / (updates_per_second + 1e-10)
@@ -108,6 +126,29 @@ func _process(delta : float) -> void:
 		next_update_time = time + target_update_delta
 		_update_water(update_delta)
 	time += delta
+
+# Physics clock: this frame shows the sea at wave_time, all displacing cascades together.
+func _update_driven(delta : float) -> void:
+	if wave_generator == null: _setup_wave_generator()
+	var ripples_due := updates_per_second == 0 or time >= next_update_time
+	if ripples_due and updates_per_second > 0:
+		# Next slot on a fixed grid: rounding each update up to a frame would halve the rate at 60 fps.
+		next_update_time = maxf(next_update_time + 1.0 / updates_per_second, time - 1.0 / updates_per_second)
+	time += delta
+	if _since_update.size() != parameters.size():
+		_since_update.resize(parameters.size())
+		_since_update.fill(0.0)
+	var due : PackedInt32Array
+	var elapsed : PackedFloat64Array
+	for i in parameters.size():
+		var params := parameters[i]
+		_since_update[i] += delta
+		if params.displacement_scale == 0.0 and not ripples_due and not params.should_generate_spectrum: continue
+		params.time = params.time_offset + wave_time
+		due.append(i)
+		elapsed.append(_since_update[i])
+		_since_update[i] = 0.0
+	wave_generator.update_now(parameters, due, elapsed)
 
 func _setup_wave_generator() -> void:
 	if parameters.size() <= 0: return
@@ -127,7 +168,8 @@ func _setup_wave_generator() -> void:
 	RenderingServer.global_shader_parameter_set(&'displacements', displacement_maps)
 	RenderingServer.global_shader_parameter_set(&'normals', normal_maps)
 
-## Drive the waves from the physics clock: cascade time = time_offset + t (same as the CPU ocean).
+## Drive the waves from the physics clock: cascade time = time_offset + t (same as the CPU
+## ocean). Call every frame with SimWorld.get_render_time(), the time the ships are drawn at.
 func set_wave_time(t : float) -> void:
 	wave_time = t
 
@@ -144,11 +186,14 @@ func _update_scales_uniform() -> void:
 		var uv_scale := Vector2.ONE / params.tile_length
 		map_scales[i] = Vector4(uv_scale.x, uv_scale.y, params.displacement_scale, params.normal_scale)
 	# Per-cascade UV offset of the floating origin, wrapped to the tile in double precision so
-	# the float uniform stays small however far the origin is.
+	# the float uniform stays small however far the origin is. Plus half a texel: texel i is the
+	# wave at i / map_size of the tile, so the waves sit in the same place at every map size
+	# (and in the CPU ocean, CascadeField::grid_coords).
+	var half_texel := 0.5 / map_size
 	var map_offsets : PackedVector4Array; map_offsets.resize(len(parameters))
 	for i in len(parameters):
 		var tile := parameters[i].tile_length
-		map_offsets[i] = Vector4(fposmod(origin_offset[0], tile.x) / tile.x, fposmod(origin_offset[1], tile.y) / tile.y, 0.0, 0.0)
+		map_offsets[i] = Vector4(fposmod(origin_offset[0], tile.x) / tile.x + half_texel, fposmod(origin_offset[1], tile.y) / tile.y + half_texel, 0.0, 0.0)
 	# No global shader parameter for arrays :(
 	WATER_MAT.set_shader_parameter(&'map_scales', map_scales)
 	SPRAY_MAT.set_shader_parameter(&'map_scales', map_scales)
@@ -157,12 +202,7 @@ func _update_scales_uniform() -> void:
 
 func _update_water(delta : float) -> void:
 	if wave_generator == null: _setup_wave_generator()
-	if wave_time >= 0.0:
-		for params in parameters:
-			params.time = params.time_offset + wave_time
-		wave_generator.update(delta, parameters, false)
-	else:
-		wave_generator.update(delta, parameters)
+	wave_generator.update(delta, parameters)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:

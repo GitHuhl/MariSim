@@ -15,6 +15,11 @@ const LAYER := 19 ## render layer seen only by the map camera
 @export var map_resolution := 2048 ## px (1 m: cusp waves of ships above ~3 m/s are >= 4 m long)
 @export var capacity := 30000 ## particles drawn at most
 
+## Redraw the map on every n-th update() (phase: which one); its place on the water is kept in between.
+var redraw_every := 1
+var redraw_phase := 0
+var _updates := 0
+
 var viewport : SubViewport
 var map_camera : Camera3D
 var particles := MultiMeshInstance3D.new()
@@ -23,7 +28,7 @@ func _ready() -> void:
 	viewport = SubViewport.new()
 	viewport.size = Vector2i(map_resolution, map_resolution)
 	viewport.use_hdr_2d = true # float target: signed heights and slopes are data
-	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED # update() asks for each redraw
 	viewport.msaa_3d = Viewport.MSAA_DISABLED
 	viewport.positional_shadow_atlas_size = 0
 	add_child(viewport)
@@ -62,6 +67,9 @@ func _ready() -> void:
 	WATER_MAT.set_shader_parameter(&'far_waves', viewport.get_texture())
 
 func update(sim : SimWorld) -> void:
+	_updates += 1
+	if _updates > 1 and _updates % redraw_every != redraw_phase: return
+	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 	var camera := get_viewport().get_camera_3d()
 	if camera:
 		camera.set_cull_mask_value(LAYER, false)

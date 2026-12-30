@@ -7,6 +7,7 @@
 #include <godot_cpp/classes/ref.hpp>
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/array.hpp>
+#include <godot_cpp/variant/callable.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_float64_array.hpp>
 #include <godot_cpp/variant/packed_int32_array.hpp>
@@ -23,7 +24,7 @@
 //   for p in water.parameters: sim.add_ocean_cascade(p, water.map_size)
 //   func _process(delta):
 //       sim.advance(delta)
-//       water.set_wave_time(sim.get_time())      # renderer follows the physics clock
+//       water.set_wave_time(sim.get_render_time()) # everything is drawn at this one time
 //       ship.transform = sim.get_body_transform(id)
 class SimWorld : public godot::RefCounted {
 	GDCLASS(SimWorld, godot::RefCounted)
@@ -35,9 +36,12 @@ public:
 	// Clock.
 	void set_fixed_dt(double dt);
 	double get_fixed_dt() const;
-	int advance(double elapsed);
+	// Runs whole steps for `elapsed` seconds. Optional callables take dt and run before / after
+	// every step; max_steps 0 = no limit.
+	int advance(double elapsed, const godot::Callable &before_step, const godot::Callable &after_step, int max_steps);
 	void step();
-	double get_time() const;
+	double get_time() const; // the last step's; draw at get_render_time()
+	double get_render_time() const; // the moment get_body_transform() shows; waves, wakes and sky too
 	int64_t get_step_count() const;
 	double get_interpolation_alpha() const;
 
@@ -173,5 +177,4 @@ private:
 	marisim::ocean::WaveField::Settings ocean_settings;
 	double ocean_depth = 20.0;
 	godot::Ref<WakeObstacles> obstacles;
-	double render_time() const { return world.time() - world.fixed_dt() * (1.0 - world.interpolation_alpha()); }
 };

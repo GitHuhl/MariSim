@@ -91,6 +91,7 @@ let
     native_smoke = script "native_smoke";
     ship_cameras = script "ship_cameras";
     slice_headless = script "slice_headless";
+    handover_headless = script "handover_headless";
     vessel_check = test "vessel_check" ''
       gd --headless -s res://tools/vessel_tool.gd -- check \
         "$PWD/vessels/marisim.demo_coaster" "$PWD/tests/data/bare_coaster.glb"
@@ -99,19 +100,28 @@ let
     wake_waves_gpu = gpuScript "wake_waves_gpu";
     obstacles_gpu = gpuScript "obstacles_gpu";
     restart = gpuScript "restart";
+    # A frame rate that isn't a multiple of the physics rate, on purpose.
+    surface_sync = test "surface_sync"
+      "gd --fixed-fps 48 --resolution 640x360 res://tests/surface_sync.tscn";
   };
 
   # Not here: the sky scene, which needs the 103 MB sky dataset (marisim-smoke runs it).
   scenes = lib.genAttrs [
     "far_waves"
     "harbour"
+    "hud"
     "hull_float"
     "open_ocean"
     "ship_waves"
     "slice"
     "vessels"
     "wake"
-  ] scene;
+  ] scene // {
+    ship_waves_low = test "ship_waves_low" ''
+      export MARISIM_WAVES_LOW=1
+      gd --fixed-fps 30 --resolution 640x360 res://tests/ship_waves.tscn
+    '';
+  };
 
   group = name: tests: pkgs.linkFarm "marisim-tests-${name}" tests;
 in

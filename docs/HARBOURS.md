@@ -29,7 +29,7 @@ OpenStreetMap tags. Features of any other kind are ignored.
 | `route` | Line | | Waypoints for the autopilot, out and back to a berth |
 
 "Absorbs" and "reflects" apply to waves made by ships. Wind waves only
-[flatten in shallow water](trackers/known-problems.md#ship-and-water-disagree-in-shallow-water).
+[flatten in shallow water](design/ocean.md#the-physics-sea).
 
 ## Properties of a feature
 

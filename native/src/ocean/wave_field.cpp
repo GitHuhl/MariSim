@@ -126,15 +126,15 @@ Vec3d CascadeField::node(int a, int b) const {
 }
 
 void CascadeField::grid_coords(double x, double z, double &fa, double &fb) const {
-	// water.gdshader samples texture(displacements, world_xz / tile_length) with bilinear
-	// filtering, so texel i sits at uv (i + 0.5) / map_size. Wrap in double before scaling so
-	// large absolute coordinates keep full precision.
+	// Node i sits at i / m of the tile whatever the resolution; water.gd's map_offsets carry the
+	// half texel that puts the GPU's texel centres on the same points. Wrap in double before
+	// scaling so large absolute coordinates keep full precision.
 	double ux = x / p.tile_length_x;
 	double uz = z / p.tile_length_y;
 	ux -= std::floor(ux);
 	uz -= std::floor(uz);
-	fa = ux * m - 0.5 * m / p.map_size;
-	fb = uz * m - 0.5 * m / p.map_size;
+	fa = ux * m;
+	fb = uz * m;
 }
 
 Vec3d CascadeField::sample(double x, double z) const {
@@ -243,6 +243,26 @@ double CascadeField::min_wavelength() const {
 	return b > 0 ? std::min(p.tile_length_x, p.tile_length_y) / b : 0.0;
 }
 
+double ShoreFade::factor(double x, double z, double &dx, double &dz) const {
+	dx = dz = 0.0;
+	if (field == nullptr || !field->finalized()) {
+		return 1.0;
+	}
+	double gx, gz;
+	bool inside;
+	const double t = field->depth_with_gradient(x, z, gx, gz, inside) / wave_depth;
+	if (!inside || t >= 1.0) {
+		return 1.0;
+	}
+	if (t <= 0.0) {
+		return 0.0;
+	}
+	const double slope = 6.0 * t * (1.0 - t) / wave_depth;
+	dx = slope * gx;
+	dz = slope * gz;
+	return t * t * (3.0 - 2.0 * t);
+}
+
 int WaveField::add_cascade(const CascadeParams &params) {
 	CascadeField field;
 	const double shortest_tile = std::min(params.tile_length_x, params.tile_length_y);
@@ -277,7 +297,9 @@ Vec3d WaveField::displacement(double x, double z) const {
 		d.y += s.y;
 		d.z += s.z;
 	}
-	return d;
+	double fx, fz;
+	const double f = shore.factor(x, z, fx, fz);
+	return { d.x * f, d.y * f, d.z * f };
 }
 
 void WaveField::displacement_with_gradient(double x, double z, Vec3d &d, Vec3d &d_dx, Vec3d &d_dz) const {
@@ -288,6 +310,13 @@ void WaveField::displacement_with_gradient(double x, double z, Vec3d &d, Vec3d &
 		d = add(d, cd);
 		d_dx = add(d_dx, cx);
 		d_dz = add(d_dz, cz);
+	}
+	double fx, fz;
+	const double f = shore.factor(x, z, fx, fz);
+	if (f != 1.0) { // product rule
+		d_dx = { d_dx.x * f + d.x * fx, d_dx.y * f + d.y * fx, d_dx.z * f + d.z * fx };
+		d_dz = { d_dz.x * f + d.x * fz, d_dz.y * f + d.y * fz, d_dz.z * f + d.z * fz };
+		d = { d.x * f, d.y * f, d.z * f };
 	}
 }
 

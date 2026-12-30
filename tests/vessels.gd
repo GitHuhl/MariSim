@@ -83,7 +83,7 @@ func _one_sided_surfaces(visual : Node3D) -> int:
 	return count
 
 func _sync() -> void:
-	water.set_wave_time(sim.get_time())
+	water.set_wave_time(sim.get_render_time())
 	for s in ships:
 		s[2].transform = sim.get_body_transform(s[1])
 

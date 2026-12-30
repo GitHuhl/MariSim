@@ -50,26 +50,29 @@ An arrow means "uses".
 
 `ShipScene._process()` runs this loop:
 
-1. Add the frame's real time to an accumulator, at most 0.1 s. A slow computer makes the simulation
-   run slower than real time instead of piling up work.
-2. For each whole physics step (1/120 s): let the autopilot give its orders, call `SimWorld.step()`, and let
-   the ship-wave grid catch up.
-3. Hand the physics time to the water and sky, and place the ship, wake, spray and distant waves.
+1. Pass the frame's real time, at most 0.1 s, to `SimWorld.advance()`. A slow computer makes the
+   simulation run slower than real time instead of piling up work.
+2. `advance()` runs the whole physics steps (1/120 s) that fit. Before each it calls back to let
+   the autopilot give its orders. The ship-wave grid then takes one step for the whole frame.
+3. Draw everything at one moment, `SimWorld.get_render_time()`: the water, sky, ship, wake, spray and
+   distant waves.
 4. Update the camera and the on-screen controls.
 
 Inside a step, C++ evaluates the sea, sums the forces on each body (buoyancy, damping,
 manoeuvring, wind, wave drift, lines, tugs, contact), moves it, and records its wake, spray and
 distant waves.
 
-Physics is meant to own time, and rendering to follow it. In practice the ship and the water don't
-follow it in the same way, which shows as the ocean being
-[slightly out of sync](trackers/known-problems.md#ocean-and-ship-are-slightly-out-of-sync).
+Physics owns time and rendering follows it. The render time falls between the last two physics steps,
+and ships are interpolated to it. Anything drawn from the simulation must use it, never
+`get_time()`, or it drifts out of step with the rest. The clock and the stepping loop are plain C++
+(`World` in `native/src/physics/world.h`), so another engine can use them as they are.
 
 ## Two versions of the sea
 
 The GPU draws a detailed FFT ocean. The CPU evaluates the same waves, from the same random numbers,
 but only those 4 m and longer, because shorter ones hardly move a ship. No physics result depends
-on the GPU, so results don't vary between graphics cards. The smoke test compares the two.
+on the GPU, so results don't vary between graphics cards. The smoke test compares the two, down to the
+water surface as drawn (`tests/surface_sync.tscn`).
 
 Ship waves work the other way round: the GPU solver draws them, and a C++ version of the same
 solver serves as the reference in tests. Ships don't feel these waves.
