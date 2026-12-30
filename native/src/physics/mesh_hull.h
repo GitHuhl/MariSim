@@ -6,8 +6,12 @@
 // *lofted*: at a grid of stations along the length and heights up the side, a transverse ray
 // is cast through the model and the outermost port / starboard hits are kept. The rings of
 // those points form a closed, outward-facing mesh with a bounded triangle count, whatever the
-// interior looks like. The same sampling finds the length axis, which end is the bow and the
-// deck height (where the horizontal footprint collapses into the superstructure).
+// interior looks like. The same sampling finds the length axis and the deck height (where the
+// horizontal footprint collapses into the superstructure).
+//
+// The bow: a model that lies along Z has it at +Z. That is glTF's "front", and where Blender's
+// exporter puts Blender's Front view (-Y). A model that lies along X follows no convention, so
+// its finer end is taken.
 //
 // estimate_loading(): mass from a draft, centre of gravity over the centre of buoyancy (no
 // trim) at the height giving a target metacentric height GM, rule-of-thumb radii of gyration.
@@ -44,8 +48,9 @@ struct MeshHullResult {
 	// vessel = rotate_y(yaw) * (model * scale) + offset
 	double yaw = 0.0;
 	Vec3 offset;
-	BowAxis bow = BowAxis::MinusZ; // detected or forced (model axis pointing to the bow)
-	bool bow_guessed = false; // ends were too similar to tell; the + end of the long axis used
+	BowAxis bow = BowAxis::MinusZ; // found or forced (model axis pointing to the bow)
+	bool bow_guessed = false; // lies along X with ends too similar to tell; +X used
+	BowAxis finer_end = BowAxis::Auto; // Auto if the ends are too similar, or the bow was forced
 	bool lofted = true; // false: the input mesh was closed and kept as modelled
 	double length = 0.0, beam = 0.0, depth = 0.0; // of the hull below the deck, m
 	double model_height = 0.0; // full model, keel to highest point, m

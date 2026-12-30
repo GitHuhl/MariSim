@@ -1,8 +1,17 @@
-# Adding user vessels into the game
+# Addon Maker's Guide
 
-You need a 3D model of the ship as a `.glb` file (glTF 2.0; Blender exports it). MariSim works out
-the rest, and you replace its guesses with real numbers where you have them. No compiling and no
-Godot editor.
+Everything for adding your own ship to MariSim, on one page. You need [Nix](../README.md#try-it) and a 3D
+model of the ship. You don't need a copy of the source code, a compiler or the Godot editor.
+
+- [Quick start](#quick-start): from a `.glb` file to a ship at sea
+- [Preparing the model](#preparing-the-model): direction, [object names](#object-names), hull, walking aboard
+- [The ship's folder](#the-ships-folder)
+- [`vessel.cfg`](#vesselcfg): name, author, model and scale
+- [`dynamics.cfg`](#dynamicscfg): draft, [engines](#engines-propulsionname), rudder, wind, foam
+- [When something looks wrong](#when-something-looks-wrong)
+- [Not supported yet](#not-supported-yet)
+
+Harbours have [their own file format](HARBOURS.md), but the game can't choose a harbour yet.
 
 This page describes what works today. Doing the same in an editor instead of text files is
 [planned](trackers/features.md#user-vessels-and-environments), and the file format is expected to
@@ -14,12 +23,13 @@ change with it.
 
 ## Quick start
 
-The ship checker still needs a [built clone](BUILDING.md#inside-the-shell) with its assets imported. From
-its folder:
+**1. Export the ship from Blender.** Model her in metres with the [Front view showing her
+bow](#which-way-she-faces). Then *File > Export > glTF 2.0*, format *glTF Binary (.glb)*, default settings.
+
+**2. Set her up:**
 
 ```sh
-nix-shell
-marisim-vessel init ~/models/my_ship.glb
+nix run github:GitHuhl/MariSim#vessel -- init ~/my_ship.glb
 ```
 
 This copies the model into a new folder, `~/.local/share/marisim/vessels/my_ship/`, and writes two
@@ -29,48 +39,157 @@ text files next to it. The report tells you what it measured and what it guessed
 My Ship (local.my_ship)
   model:         my_ship.glb
   physics hull:  lofted from the visual model (add a 'physics_hull' mesh to control it); 960 triangles, closed: yes
-  dimensions:    L 60.0 m, B 12.0 m, D 7.0 m (keel to deck), model height 19.0 m
-  bow:           model +x axis
-  loading:       draft 3.83 m, displacement 1694 t, KG 4.40 m, GM 0.96 m, roll period 9.3 s
+  dimensions:    L 40.0 m, B 8.0 m, D 4.0 m (keel to deck), model height 8.0 m
+  bow:           model +z axis
+  loading:       draft 2.20 m, displacement 526 t, KG 1.35 m, GM 0.64 m, roll period 7.6 s
   estimated:     draft, centre_of_gravity, gyration (write dynamics.cfg to set them)
-  propulsion:    none (drifts)
+  propulsion:    single screw
   ...
   wrote:         vessel.cfg, dynamics.cfg
   result:        OK
 ```
 
-1. Read the warnings. The usual fixes are `scale` (the model wasn't in metres) and `bow_axis` (the
-   ship sails backwards).
-2. Edit `dynamics.cfg`. Put in the real draft if you know it, and add an engine and rudder: without a
-   [`[propulsion]`](#engines-propulsionname) section she only drifts.
-3. Check again: `marisim-vessel check ~/.local/share/marisim/vessels/my_ship`
-4. Sail her: start the open-ocean scene and choose her under **F1 > Vessel**.
+**3. Sail her:**
 
-`init` never overwrites `vessel.cfg` or `dynamics.cfg`. The values it writes are estimates, so
-delete any line you'd rather have MariSim keep estimating.
+```sh
+nix run github:GitHuhl/MariSim -- ocean
+```
 
-`marisim-vessel list` shows every ship that loads. A ship with errors is left out of the list and
-of the game without a message; run `check` on it to see why.
+Press **F1**, choose her under **Vessel** and press **Sail this ship**. The game remembers the choice.
+W and S are the engine, A and D the rudder ([all controls](PLAYING.md#controls)).
 
-## Where ships live
+**4. Improve her.** Edit `dynamics.cfg` in her folder. The real draft, engine and rudder make the biggest
+difference.
 
-MariSim looks in these folders. If two ships have the same `id`, the later one wins.
+### Changing her while the game runs
 
-1. `vessels/` in the MariSim folder: the built-in ship
+In the open ocean, **F5** restarts at sea with the ship read from disk again:
+
+1. Leave the game open.
+2. Export from Blender over the `.glb` in her folder, or edit `vessel.cfg` or `dynamics.cfg`.
+3. Press F5 in the game.
+
+To change ships, use **F1 > Vessel**. A new ship folder shows up there after F5. If the built-in ship
+appears instead of yours, a file has a mistake: the terminal says which. Fix it and press F5 again.
+The harbour always uses the built-in ship.
+
+### Setting her up by hand
+
+`init` is a convenience. You can also keep your ships in a folder of your own. Give each ship her own
+folder inside it, such as `~/my_ships/my_ship/`, and put `my_ship.glb` there with these two files:
+
+`vessel.cfg`
+
+```ini
+[vessel]
+id="yourname.my_ship"
+name="My Ship"
+
+[model]
+visual="my_ship.glb"
+```
+
+`dynamics.cfg`
+
+```ini
+[propulsion.main]
+type="propeller"
+```
+
+Everything you leave out is estimated. Then tell the game where your ships are:
+
+```sh
+nix run github:GitHuhl/MariSim -- ocean --vessels ~/my_ships
+```
+
+### All the commands
+
+| Command | What it does |
+| --- | --- |
+| `nix run github:GitHuhl/MariSim -- ocean` | The open sea, with the ships in `~/.local/share/marisim/vessels/` |
+| `nix run github:GitHuhl/MariSim -- ocean --vessels ~/my_ships` | The same, with the ships in `~/my_ships` too |
+| `nix run --refresh github:GitHuhl/MariSim -- ocean` | The same, with the newest MariSim. Without `--refresh`, Nix can keep using a version up to an hour old. |
+| `nix run github:GitHuhl/MariSim#vessel -- init ~/my_ship.glb` | Sets up a ship |
+| `nix run github:GitHuhl/MariSim#vessel -- check ~/my_ships/my_ship` | The same report for a ship you already have. A `.glb` file works too. |
+| `nix run github:GitHuhl/MariSim#vessel -- list` | Every ship in the usual places. Add `--vessels ~/my_ships` for yours. |
+| `nix run github:GitHuhl/MariSim#vessel -- init ~/my_ship.glb ~/my_ships/my_ship` | Sets her up in a folder of your choice |
+
+`init` never overwrites `vessel.cfg` or `dynamics.cfg`, but it does replace the model. The values it
+writes are estimates, so delete any line you'd rather have MariSim keep estimating.
+
+## Preparing the model
+
+### Which way she faces
+
+In Blender, model the ship so that the **Front view (numpad 1) shows her bow** and the Back view her
+stern. She then lies along the green Y axis, bow toward −Y. Export with the default settings and she
+sails the right way round, with nothing to set.
+
+In Front view you look at her from ahead, so her port side is on your right (+X).
+
+Other programs: glTF calls this direction +Z. A model that lies along X has no agreed front, so MariSim
+takes the finer end as the bow. If that's wrong, set [`bow_axis`](#vesselcfg).
+
+### Object names
+
+Set these up by naming objects in Blender. Names ignore upper and lower case.
+
+| Object name | Kind | What it does |
+| --- | --- | --- |
+| `physics_hull`, or a name ending in `_physics`, `-col`, `-colonly` or `-convcolonly`, or starting with `COL_` | Mesh | The hull used for floating. Never drawn. |
+| `camera_bridge` | Empty | The helmsman's eye for the bridge view. On-foot view starts below it. |
+| `spawn_crew` | Empty | Start of the on-foot view, if not the bridge. Put it at eye height. |
+| `walk_collision` (any ending) | Mesh | What people walk on and bump into. Never drawn. |
+
+For an empty, use *Add > Empty > Plain Axes*. Its local **+Y** axis must point where the person
+looks. A new empty looks toward the stern, so to look ahead turn it half round: *R*, *Z*, *180*.
+Without `camera_bridge` the bridge is guessed at three quarters of the model's height, a quarter length
+aft.
+
+### The hull
+
+- **Do nothing** and MariSim wraps a closed hull around the model, from the outermost points at 24
+  stations and 10 heights. Open decks, loose parts and interiors are fine.
+- **Add a rough `physics_hull`** if superstructure or cargo spoils that shape. If the mesh isn't
+  closed, only it is wrapped.
+- **Add a closed `physics_hull`** for full control. 200 to 1000 triangles is plenty, 4000 the
+  limit. It is used exactly as modelled. Catamarans need this: wrapping turns them into one wide
+  hull.
+
+### Walking aboard
+
+People are 1.75 m tall and 0.6 m wide. Make doors at least 0.8 m wide and 1.9 m high, and steps no
+higher than 0.45 m (0.15 to 0.25 m looks right). Anything higher is a wall. Without
+`walk_collision` the drawn model is walked on. Add one if the model has gaps, glass, thin rails or
+ladders.
+
+### Drawing
+
+Every surface is drawn from both sides, whatever the material's `doubleSided` setting says. Open hulls,
+thin plating and faces that point the wrong way don't disappear from one side.
+
+## The ship's folder
+
+MariSim looks for ships in these places. If two have the same `id`, the later one wins.
+
+1. The built-in ship
 2. `~/.local/share/marisim/vessels/` (or `$XDG_DATA_HOME/marisim/vessels/`): yours
-3. A folder given with `--vessels <dir>`, for example
+3. A folder given with `--vessels`, for example
    `nix run github:GitHuhl/MariSim -- ocean --vessels ~/my_ships`
 
+Each ship is a folder inside one of those. Name the folder that *holds* the ships, not the ship's own:
+
 ```
-my_ship/
-├── vessel.cfg        who made it, which model, which way it faces   (optional)
-├── dynamics.cfg      how it floats, steers and is powered           (optional)
-└── model/my_ship.glb
+my_ships/
+└── my_ship/
+    ├── vessel.cfg        who made it, which model, which way it faces   (optional)
+    ├── dynamics.cfg      how it floats, steers and is powered           (optional)
+    └── model/my_ship.glb                                      (or beside the .cfg files)
 ```
 
-Both text files are optional. A folder with nothing but the `.glb` also loads, on estimates alone.
-The built-in ship, [`vessels/marisim.demo_coaster/`](../vessels/marisim.demo_coaster/), is a
-complete example.
+Both text files are optional. A folder with nothing but the `.glb` also loads, on estimates alone, but
+she has no engine. The built-in ship, [`vessels/marisim.demo_coaster/`](../vessels/marisim.demo_coaster/),
+is a complete example.
 
 ## `vessel.cfg`
 
@@ -89,7 +208,7 @@ category="tug"
 [model]
 visual="model/tug.glb"
 scale=1.0                     ; model units to metres
-bow_axis="+z"                 ; model axis the bow points along: +x, -x, +z or -z
+bow_axis="+z"                 ; where the bow points: +z is Blender's Front view, or -z, +x, -x
 ; deck_height=4.2             ; where the hull ends, above the keel; detected if left out
 
 [views]                       ; only needed without the matching points in the model
@@ -117,7 +236,7 @@ keel at mid-length and mid-beam, as `Vector3(starboard, up, aft)`. The bow is at
 
 ### Engines: `[propulsion.<name>]`
 
-A ship without any of these sections drifts. The name is yours; use one section per unit.
+A ship without any of these sections drifts; `init` writes one propeller for you. The name is yours; use one section per unit.
 
 | `type` | Settings |
 | --- | --- |
@@ -177,48 +296,15 @@ default 0.3 × beam) and `max_age` (s, default 240).
 | `far_waves` | true | Waves that travel far from the ship |
 | `spray`, `spray_threshold`, `spray_rate`, `spray_plunge` | true, 1.2 m/s, 120, 1.0 | Lower the threshold for light, fast boats |
 
-## Preparing the model
+## When something looks wrong
 
-Set these up by naming objects in Blender. Names ignore upper and lower case.
-
-| Object name | Kind | What it does |
-| --- | --- | --- |
-| `physics_hull`, or a name ending in `_physics`, `-col`, `-colonly` or `-convcolonly`, or starting with `COL_` | Mesh | The hull used for floating. Never drawn. |
-| `camera_bridge` | Empty | The helmsman's eye for the bridge view. On-foot view starts below it. |
-| `spawn_crew` | Empty | Start of the on-foot view, if not the bridge. Put it at eye height. |
-| `walk_collision` (any ending) | Mesh | What people walk on and bump into. Never drawn. |
-
-For an empty, use *Add > Empty > Plain Axes*. Its local **+Y** axis must point where the person
-looks, which is usually the bow. Without `camera_bridge` the bridge is guessed at three quarters of
-the model's height, a quarter length aft.
-
-### The hull
-
-- **Do nothing** and MariSim wraps a closed hull around the model, from the outermost points at 24
-  stations and 10 heights. Open decks, loose parts and interiors are fine.
-- **Add a rough `physics_hull`** if superstructure or cargo spoils that shape. If the mesh isn't
-  closed, only it is wrapped.
-- **Add a closed `physics_hull`** for full control. 200 to 1000 triangles is plenty, 4000 the
-  limit. It is used exactly as modelled. Catamarans need this: wrapping turns them into one wide
-  hull.
-
-### Walking aboard
-
-People are 1.75 m tall and 0.6 m wide. Make doors at least 0.8 m wide and 1.9 m high, and steps no
-higher than 0.45 m (0.15 to 0.25 m looks right). Anything higher is a wall. Without
-`walk_collision` the drawn model is walked on. Add one if the model has gaps, glass, thin rails or
-ladders.
-
-### Drawing
-
-Every surface is drawn from both sides, whatever the material's `doubleSided` setting says. Open hulls,
-thin plating and faces that point the wrong way don't disappear from one side.
-
-### Common problems
+Run `check` on her folder first: it explains most problems in plain words. A ship with errors is left out
+of the game's list, and the terminal you started it from says why.
 
 | What you see | Cause and fix |
 | --- | --- |
-| The ship sails backwards or sideways | Set `bow_axis`. |
+| She isn't under F1 > Vessel | Her folder must sit *inside* a folder MariSim looks in. Otherwise the terminal says what is wrong with her. |
+| The ship sails backwards or sideways | Turn her in Blender so that [Front view shows the bow](#which-way-she-faces), or set `bow_axis`. If `vessel.cfg` has a `bow_axis` line you didn't choose, delete it. |
 | "hull length ... looks wrong" | The model isn't in metres. Set `scale`. |
 | "this loading capsizes" | Lower `centre_of_gravity`, or remove it to have it estimated. |
 | Rolls slowly and heavily | GM is small. Lower `centre_of_gravity`. |
@@ -227,6 +313,6 @@ thin plating and faces that point the wrong way don't disappear from one side.
 ## Not supported yet
 
 Paint schemes, sounds, thumbnails, navigation lights, smoke, moving parts, mooring points and extra
-cameras from the model, zipped ships, and reloading a changed ship without a restart.
+cameras from the model, and zipped ships.
 [Features](trackers/features.md#user-vessels-and-environments) tracks these. Scripts in a ship
 folder are never run.

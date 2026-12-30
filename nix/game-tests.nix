@@ -89,6 +89,7 @@ let
 
   quick = {
     native_smoke = script "native_smoke";
+    vessel_orientation = script "vessel_orientation";
     ship_cameras = script "ship_cameras";
     slice_headless = script "slice_headless";
     handover_headless = script "handover_headless";
@@ -100,6 +101,17 @@ let
     wake_waves_gpu = gpuScript "wake_waves_gpu";
     obstacles_gpu = gpuScript "obstacles_gpu";
     restart = gpuScript "restart";
+    vessel_reload = test "vessel_reload" ''
+      gd --fixed-fps 30 --resolution 640x360 -s res://tests/vessel_reload.gd
+      sed -i '/^ERROR: open_ocean: My Ship/d' "$log" # it breaks the ship's file on purpose
+    '';
+    vessel_init = test "vessel_init" ''
+      ship="$TMPDIR/ship"
+      gd --headless -s res://tools/vessel_tool.gd -- init "$PWD/tests/data/blender_ship.glb" "$ship"
+      gd --headless -s res://tools/vessel_tool.gd -- check "$ship" >"$TMPDIR/report"
+      grep "bow: *model +z axis" "$TMPDIR/report"
+      grep "propulsion: *single screw" "$TMPDIR/report"
+    '';
     # A frame rate that isn't a multiple of the physics rate, on purpose.
     surface_sync = test "surface_sync"
       "gd --fixed-fps 48 --resolution 640x360 res://tests/surface_sync.tscn";

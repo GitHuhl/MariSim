@@ -457,6 +457,7 @@ Dictionary SimWorld::hull_from_mesh(const PackedVector3Array &triangles, const D
 	d["offset"] = Vector3(r.offset.x, r.offset.y, r.offset.z);
 	d["bow"] = String(bow_name(r.bow));
 	d["bow_guessed"] = r.bow_guessed;
+	d["finer_end"] = String(bow_name(r.finer_end));
 	d["lofted"] = r.lofted;
 	d["length"] = r.length;
 	d["beam"] = r.beam;

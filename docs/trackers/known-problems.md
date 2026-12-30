@@ -31,12 +31,12 @@ file is being read. MariSim reads these files for every ship it lists. **Only in
 from people you trust.** The proposed fix is a plain data format:
 [Features](features.md#user-vessels-and-environments).
 
-### Broken and duplicate ships disappear without a message
+### Broken and duplicate ships disappear from the list
 
 *Read.*
 
-A ship that fails to load is left out of the list. If two have the same `id`, the later one replaces
-the earlier. `marisim-vessel check` explains a broken ship. Nothing reports a duplicate.
+A ship that fails to load is left out of the list, and only the terminal says why. If two have the same
+`id`, the later one replaces the earlier, and nothing reports it.
 
 ### Listing ships loads every model
 
@@ -72,8 +72,9 @@ KVLCC2 turns in 2.86 lengths instead of about 3.3, and her zig-zag overshoot is 
 
 *Seen.*
 
-In a fresh clone, `marisim-vessel` prints a page of script errors ("VesselPack not declared") because
+In `nix-shell` in a fresh clone, `marisim-vessel` prints a page of script errors ("VesselPack not declared") because
 Godot hasn't scanned the project yet. Run `godot4 --path . --import` once first.
+`nix run .#vessel` doesn't have this problem.
 
 ### The sky dataset comes from Google Drive
 
