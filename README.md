@@ -63,9 +63,13 @@ You can also steer with the wheel and levers on the screen, which **Tab** hides 
 
 ## Credits and licence
 
-MariSim is MIT licensed. Its ocean renderer comes from
+MariSim is free software under the [GNU Affero General Public License, version 3 only](LICENSE)
+(AGPL-3.0-only). If you pass on MariSim or a changed version, or let people use a changed version over a
+network, you must offer them its source under the same licence. It comes with no warranty.
+
+Imported parts keep their own licences. The ocean renderer comes from
 [2Retr0/GodotOceanWaves](https://github.com/2Retr0/GodotOceanWaves) by Ethan Truong (MIT, see
-[`LICENSE`](LICENSE)), whose history is preserved in this repository. The sky uses the
+[its licence](licenses/GodotOceanWaves.txt)), whose history is preserved in this repository. The sky uses the
 [Prague sky model](https://cgg.mff.cuni.cz/publications/skymodel-2021/) (Wilkie et al. 2021,
 Apache-2.0). [Third-party code and data](docs/THIRD_PARTY.md) lists every component, its licence
 and what was changed.

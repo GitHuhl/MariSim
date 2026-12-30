@@ -116,5 +116,5 @@ panorama.
 
 *Read.*
 
-`addons/imgui-godot/` lacks its licence file (MIT, Patrick Dawson). The terms for passing on the sky
-dataset need checking with its authors.
+The MIT notice for the OTFFT algorithm (Takuya Okahisa) is missing: its website couldn't be reached. The
+terms for passing on the sky dataset need checking with its authors.
