@@ -144,6 +144,8 @@ void SimWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("stop_body", "id"), &SimWorld::stop_body);
 	ClassDB::bind_method(D_METHOD("set_wind", "speed", "from_deg"), &SimWorld::set_wind);
 	ClassDB::bind_method(D_METHOD("get_wind"), &SimWorld::get_wind);
+	ClassDB::bind_method(D_METHOD("set_gusts", "strength"), &SimWorld::set_gusts);
+	ClassDB::bind_method(D_METHOD("get_wind_at_body", "id"), &SimWorld::get_wind_at_body);
 	ClassDB::bind_method(D_METHOD("set_wave_drift", "significant_height", "toward_deg"), &SimWorld::set_wave_drift);
 	ClassDB::bind_method(D_METHOD("set_body_windage", "id", "lateral_area", "frontal_area", "centre"), &SimWorld::set_body_windage);
 	ClassDB::bind_method(D_METHOD("add_body_thruster", "id", "settings"), &SimWorld::add_body_thruster);
@@ -845,6 +847,16 @@ void SimWorld::set_wind(double speed, double from_deg) {
 
 Vector3 SimWorld::get_wind() const {
 	return Vector3(world.wind.x, world.wind.y, world.wind.z);
+}
+
+void SimWorld::set_gusts(double strength) {
+	world.gusts.strength = std::max(0.0, strength);
+}
+
+Vector3 SimWorld::get_wind_at_body(int id) {
+	ERR_FAIL_INDEX_V(id, world.body_count(), Vector3());
+	const ph::Vec3 w = world.wind_at(world.body(id).state.centre_of_mass, world.render_time());
+	return Vector3(w.x, w.y, w.z);
 }
 
 void SimWorld::set_wave_drift(double hs, double toward_deg) {

@@ -172,6 +172,8 @@ func sync_visuals() -> void:
 	far.update(sim)
 	spray.update(sim)
 	smoke.update(sim)
+	var wind := sim.get_wind_at_body(ship_id)
+	water.set_spray_wind(Vector2(wind.x, wind.z))
 	_sync()
 	cams.update(get_process_delta_time())
 	_hud()
@@ -260,10 +262,12 @@ func _time_speed_text() -> String:
 	if reached < 0.95 * time_scale: return "%.1fx (of %sx)" % [reached, wanted]
 	return "" if time_scale == 1.0 else "%sx" % wanted
 
-# Water under the keel when it's shoal.
+# The true wind of the moment, and water under the keel when it's shoal.
 func _aux_text(st : Dictionary) -> String:
+	var wind := sim.get_wind_at_body(ship_id)
+	var text := "Wind %03d° %.0f kn" % [posmod(roundi(rad_to_deg(atan2(-wind.x, wind.z))), 360), wind.length() * 3600.0 / 1852.0]
 	var depth : float = st.get("depth", 1e4)
-	return "" if depth >= 50.0 else "Under keel %.1f m" % (depth - pack.loading.draft - float(st.get("squat", 0.0)))
+	return text if depth >= 50.0 else text + "   Under keel %.1f m" % (depth - pack.loading.draft - float(st.get("squat", 0.0)))
 
 func _vessel_chosen(_path : String) -> void:
 	pass

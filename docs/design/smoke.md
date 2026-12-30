@@ -31,7 +31,8 @@ cost nothing per step and stay smooth at any frame rate or speed of time:
 - It widens as it rises and with the wind's turbulence, and thins in proportion. After 14 s at most it is
   gone.
 
-A weather change affects new puffs only. The wind is the same at every height, and the superstructure
+Each puff keeps the wind it left in, so gusts and shifts make the plume wander, and a weather change affects
+new puffs only. The wind is the same at every height, and the superstructure
 doesn't disturb it. There are never more than 512 puffs: beyond about three outlets, each sends them out
 less often, and thicker.
 

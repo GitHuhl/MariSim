@@ -34,6 +34,7 @@ const MODERATE := 2
 
 var wind_speed := REF_WIND ## m/s
 var wind_from := 0.0 ## compass degrees the wind blows from (set by capture())
+var gusts := 1.0 ## how much the wind varies about that: 1 as measured at sea, 0 steady
 var wave_scale := 1.0 ## wave height (displacement) multiplier
 var ripple_scale := 1.0 ## short-wave normal multiplier
 var swell := 1.0 ## multiplier on the cascades' swell (elongated, parallel crests)
@@ -120,6 +121,7 @@ func apply(water : Node, sim : SimWorld, env : Environment = null) -> void:
 		# What the ships feel: the wind on their windage, and the mean drift of the sea
 		# (waves run downwind), from the significant wave height just built.
 		sim.set_wind(wind_speed, wind_from)
+		sim.set_gusts(gusts)
 		var o := sim.get_origin()
 		sim.set_wave_drift(measure_hs(sim, o[0], o[2]), fposmod(wind_from + 180.0, 360.0))
 	if env != null:

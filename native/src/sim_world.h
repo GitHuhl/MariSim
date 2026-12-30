@@ -155,7 +155,11 @@ public:
 	// Weather the ships feel: true wind (m/s, compass bearing it blows FROM) and the sea's
 	// significant wave height (m) and the bearing the waves travel TOWARD (mean wave drift).
 	void set_wind(double speed, double from_deg);
-	godot::Vector3 get_wind() const; // m/s, world: the velocity the air moves with
+	godot::Vector3 get_wind() const; // the mean, m/s, world: the velocity the air moves with
+	// Gusts and shifts about that mean: 1 as measured at sea, 0 (the default) a steady wind.
+	void set_gusts(double strength);
+	// The wind at body `id` at get_render_time(), gusts included.
+	godot::Vector3 get_wind_at_body(int id);
 	void set_wave_drift(double significant_height, double toward_deg);
 	// Windage above the waterline: lateral and frontal projected areas (m^2), centre of the
 	// lateral area (vessel frame). Without it, an estimate from the hull.

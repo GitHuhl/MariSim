@@ -1,6 +1,6 @@
 extends SceneTree
 ## Taking the ship over from the autopilot, on physics alone (no rendering), with the wind setting
-## her onto the quay so that the tugs work on the way in too. In each phase where they do, somebody
+## her onto the quay in gusts, so that the tugs work on the way in too. In each phase where they do, somebody
 ## else takes her while they push or pull: both tugs must stop, and stay stopped. Then the pilot
 ## gets her back, and must still bring her alongside. Exit code 1 on failure.
 ##   godot4 --headless --path . -s res://tests/handover_headless.gd
@@ -25,6 +25,7 @@ func _initialize() -> void:
 	var pilot := HarbourPilot.moor(sim, pack, harbour, "berth 1", "sea trial")
 	var from := pilot.berth_normal() # x east, y south
 	sim.set_wind(WIND, rad_to_deg(atan2(from.x, -from.y)))
+	sim.set_gusts(1.0)
 	var dt := sim.get_fixed_dt()
 	var taken := []
 	var ok := true

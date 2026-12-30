@@ -30,7 +30,7 @@ An arrow means "uses".
 | Path | What it holds |
 | --- | --- |
 | `native/src/ocean/` | Physics sea, ship-wave reference solver, turbulence, wave particles, obstacle field |
-| `native/src/physics/` | Fixed-step world, ship orders, buoyancy, manoeuvring, thrusters, shallow water, lines, tugs, contact, wake recording, spray, smoke |
+| `native/src/physics/` | Fixed-step world, ship orders, buoyancy, manoeuvring, thrusters, shallow water, lines, tugs, contact, wake recording, spray, smoke, gusts |
 | `native/src/sky/` | Sky brightness and colour, positions of the Sun, Moon and stars |
 | `native/src/*.cpp` | Thin Godot classes over the above: `SimWorld`, `OceanSampler`, `WakeWaveSim`, `WakeObstacles`, `PragueSky`, `MariSimNative` |
 | `native/tests/` | C++ unit tests, built without Godot |

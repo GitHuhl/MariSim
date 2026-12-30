@@ -222,7 +222,11 @@ func _update_scales_uniform() -> void:
 func _update_wind_uniform() -> void:
 	if parameters.is_empty(): return
 	var angle := deg_to_rad(parameters[0].wind_direction)
-	SPRAY_MAT.set_shader_parameter(&'wind', Vector2(cos(angle), sin(angle)) * parameters[0].wind_speed)
+	set_spray_wind(Vector2(cos(angle), sin(angle)) * parameters[0].wind_speed)
+
+## The wind of the moment (m/s, along world x and z), to let the spray feel gusts.
+func set_spray_wind(wind : Vector2) -> void:
+	SPRAY_MAT.set_shader_parameter(&'wind', wind)
 
 func _update_water(delta : float) -> void:
 	if wave_generator == null: _setup_wave_generator()

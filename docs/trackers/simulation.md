@@ -53,7 +53,7 @@ This order is a recommendation, not a decision, and starts after the architectur
 | Propellers and thrusters | Partial | Any number of propellers, outboards, bow and stern thrusters, and steerable pods | Sideways kick when going astern, and thrust loss when the propeller lifts out |
 | Engine | Basic | Shaft speed follows the order at a fixed rate. | Power and load limits, fuel, starting and stopping, failures |
 | Exhaust smoke | Basic | Smoke from the funnel follows engine power, rises while hot and drifts with the wind. | Cold starts and sudden load making it blacker, downdraught behind the superstructure |
-| Wind on the ship | Partial | Steady wind pushes, heels and turns the ship, using the model's own side area. | Gusts, and shelter behind land or other ships |
+| Wind on the ship | Partial | Wind and its gusts push, heel and turn the ship, using the model's own side area. | Shelter behind land or other ships |
 | Waves pushing the ship | Basic | Waves slow her from ahead and carry her along when stopped, through the pressure on the hull. Waves her sides throw back push and turn her, by wave length, draft and hull shape. | A check against measured drift and speed loss of real ships. The push is steady, without the slow surges of real wave groups. |
 | Loading and ballast | Basic | Weight and balance are fixed when the ship is loaded. | Cargo, ballast and fuel that change draft and stability during play |
 | Damage and flooding | Missing | Hitting something stops the ship without harm. | Hull damage, flooding, sinking |
@@ -85,7 +85,7 @@ This order is a recommendation, not a decision, and starts after the architectur
 | Aspect | Status | What the simulation does today | What is missing |
 | --- | --- | --- | --- |
 | Sun, moon and stars | Solid | Real positions for the date, time and place, with physically based daylight and moonlight; [accuracy](../design/sky.md#accuracy) | For celestial navigation: a sky that follows the ship's position, refraction for stars, planets and a sextant. Also the Milky Way |
-| Wind | Basic | One speed and direction everywhere, set by hand | Gusts, shifts, and wind that differs from place to place |
+| Wind | Partial | Average speed and direction set by hand. Gusts and shifts as measured at sea travel downwind. | Squalls, wind that differs with land and height, and weather that changes over hours. The waves don't follow the gusts. |
 | Changing weather | Missing | Seven presets and sliders that apply at once | Weather that builds, passes and moves the sea with it |
 | Clouds, rain and storms | Missing | The sky is always clear. | Clouds, rain, squalls, lightning |
 | Fog and visibility | Basic | One visibility distance, set by hand | Fog banks, and a link to the sky's separate air-clarity setting |
