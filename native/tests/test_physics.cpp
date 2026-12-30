@@ -1458,6 +1458,73 @@ void test_harbour() {
 	}
 }
 
+// Exhaust smoke: follows the engines' power and the wind.
+void test_smoke() {
+	// A 60 m ship held on the spot, her engine already turning at `share` of full revolutions.
+	auto run = [](double share, const Vec3 &wind, int outlets, double seconds = 10.0) {
+		World w;
+		const HullMesh hull = make_ship_hull(ShipHullShape());
+		w.add_hull_body(hull, RHO * displaced_volume_at_draft(hull, 3.5), { 0, 4.5, 1.0 }, { 15, 15.6, 4.56 }, { 0, -3.5, 0 }, 0.0);
+		HullBody &b = w.body(0);
+		b.propulsion.coefficients.prop_diameter = 2.4 / b.hull_length;
+		w.enable_mmg(0, 3.5, 280.0);
+		for (int i = 0; i < outlets; ++i) {
+			b.smoke_outlets.push_back({ { 0, 17.0, 24.5 + i }, { 0, 1, 0 } });
+		}
+		b.propulsion.rpm = share * 280.0;
+		const BodyState still = b.state;
+		w.wind = wind;
+		for (int i = 0; i < int(seconds * 120); ++i) {
+			b.propulsion.rpm = b.propulsion.rpm_target = share * 280.0;
+			b.state = still;
+			w.step();
+		}
+		return w;
+	};
+	auto smoke = [](const World &w) {
+		double a = 0.0;
+		for (const SmokePuff &p : w.smoke().puffs()) {
+			a += p.t0 > w.time() - 1.0 ? p.area : 0.0;
+		}
+		return a;
+	};
+	check(run(0.0, {}, 1).smoke().puffs().empty(), "smoke: none with the engine stopped");
+	const World full = run(1.0, {}, 1), half = run(0.5, {}, 1), two = run(1.0, {}, 2);
+	const double p = engine_power(full.body(0));
+	std::printf("INFO smoke: 2.4 m propeller at 280 rpm, ship held: %.0f kW, %zu puffs\n", p / 1000.0, full.smoke().puffs().size());
+	check(p > 1.0e6 && p < 4.0e6 && std::abs(full_engine_power(full.body(0)) / p - 1.0) < 0.02, "smoke: a coaster's engine power is plausible (kW)", p / 1000.0, 2000.0);
+	const double powers = p / engine_power(half.body(0)), smokes = smoke(full) / smoke(half);
+	check(std::abs(powers - 8.0) < 0.5, "smoke: twice the revolutions take 8x the power", powers, 8.0);
+	check(std::abs(smokes / powers - 1.0) < 0.03, "smoke: in proportion to the power", smokes, powers);
+	check(std::abs(smoke(two) / smoke(full) - 1.0) < 1e-6, "smoke: two outlets share the same smoke", smoke(two), smoke(full));
+
+	// Calm: straight up. Wind from the west: east at the wind's speed, and still up.
+	const Vec3 outlet{ 0.0, 13.5, 24.5 };
+	auto oldest = [&](const World &w, double &age) {
+		const SmokePuff &q = w.smoke().puffs().front();
+		age = w.time() - q.t0;
+		return SmokeField::position(q, w.time()) - outlet;
+	};
+	double age = 0.0;
+	const Vec3 up = oldest(full, age);
+	check(up.y > 10.0 && std::hypot(up.x, up.z) < 0.25 * up.y, "smoke: rises straight up in a calm (m)", up.y, 10.0);
+	const World windy = run(1.0, { 10.0, 0.0, 0.0 }, 1);
+	const Vec3 east = oldest(windy, age);
+	check(age > 3.0 && std::abs(east.x / (10.0 * age) - 1.0) < 0.15, "smoke: blown along at the wind's speed (m)", east.x, 10.0 * age);
+	check(east.y > 1.0 && east.y < up.y, "smoke: wind keeps it lower than a calm does (m)", east.y, up.y);
+	const SmokePuff &q = windy.smoke().puffs().front();
+	check(SmokeField::thickness(q, q.t0 + 5.0) < 0.1 * SmokeField::thickness(q, q.t0), "smoke: thins out as it spreads");
+
+	const World again = run(1.0, { 10.0, 0.0, 0.0 }, 1);
+	bool same = again.smoke().puffs().size() == windy.smoke().puffs().size();
+	for (size_t i = 0; same && i < again.smoke().puffs().size(); ++i) {
+		same = again.smoke().puffs()[i].p0.x == windy.smoke().puffs()[i].p0.x && again.smoke().puffs()[i].drift.x == windy.smoke().puffs()[i].drift.x;
+	}
+	check(same, "smoke: bit-identical between runs");
+	const World many = run(1.0, {}, 40, 20.0);
+	check(int(many.smoke().puffs().size()) <= SmokeField::MAX_PUFFS && many.smoke().puffs().size() >= 80, "smoke: many outlets stay within the budget (puffs)", double(many.smoke().puffs().size()), SmokeField::MAX_PUFFS);
+}
+
 int main() {
 	test_mmg_kvlcc2();
 	test_hull_meshes();
@@ -1483,6 +1550,7 @@ int main() {
 	test_orders();
 	test_added_mass_and_weather();
 	test_harbour();
+	test_smoke();
 	std::printf("%s (%d failure%s)\n", failures ? "FAILED" : "OK", failures, failures == 1 ? "" : "s");
 	return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

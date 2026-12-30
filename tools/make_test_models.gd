@@ -47,6 +47,10 @@ func _model(hull : Dictionary, yaw : float, shift : Vector3, with_physics_hull :
 		eye.name = "camera_bridge"
 		eye.position = Vector3(0, BRIDGE_DECK + 1.6, 18.6)
 		frame.add_child(eye)
+		var smoke := Node3D.new() # where the exhaust comes out: the top of the funnel
+		smoke.name = "smoke1"
+		smoke.position = Vector3(0, BRIDGE_DECK + 7.2, 24.5)
+		frame.add_child(smoke)
 	_add_box(frame, "Mast", Vector3(0.4, 12.0, 0.4), Vector3(0, DEPTH + 6.0, -20.0), Color(0.8, 0.8, 0.8))
 	if with_physics_hull:
 		_add(frame, "physics_hull", v, idx, Color(1, 0, 1), Transform3D.IDENTITY)

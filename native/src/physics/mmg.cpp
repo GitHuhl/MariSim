@@ -22,6 +22,16 @@ double shaft_thrust(const MmgCoefficients &c, double u, double rpm, double lengt
 	return (n > 0.0 ? 1.0 : -0.7) * rho * n * n * D * D * D * D * kt;
 }
 
+double shaft_power(const MmgCoefficients &c, double u, double rpm, double length, double rho) {
+	const double n = std::abs(rpm) / 60.0, D = c.prop_diameter * length;
+	if (n < 1e-6) {
+		return 0.0;
+	}
+	const double j = std::abs(u * (1.0 - c.wP0)) / (n * D);
+	const double kt = std::max(0.0, c.k0 + c.k1 * j + c.k2 * j * j);
+	return 2.0 * M_PI * (0.0066 + 0.089 * kt) * rho * n * n * n * D * D * D * D * D;
+}
+
 MmgOutput mmg_forces(const MmgCoefficients &c, const MmgInput &in) {
 	MmgOutput out;
 	const double L = in.length, d = in.draft, rho = in.rho;

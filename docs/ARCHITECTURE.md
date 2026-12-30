@@ -30,14 +30,14 @@ An arrow means "uses".
 | Path | What it holds |
 | --- | --- |
 | `native/src/ocean/` | Physics sea, ship-wave reference solver, turbulence, wave particles, obstacle field |
-| `native/src/physics/` | Fixed-step world, ship orders, buoyancy, manoeuvring, thrusters, shallow water, lines, tugs, contact, wake recording, spray |
+| `native/src/physics/` | Fixed-step world, ship orders, buoyancy, manoeuvring, thrusters, shallow water, lines, tugs, contact, wake recording, spray, smoke |
 | `native/src/sky/` | Sky brightness and colour, positions of the Sun, Moon and stars |
 | `native/src/*.cpp` | Thin Godot classes over the above: `SimWorld`, `OceanSampler`, `WakeWaveSim`, `WakeObstacles`, `PragueSky`, `MariSimNative` |
 | `native/tests/` | C++ unit tests, built without Godot |
 | `assets/water/`, `assets/shaders/`, `main.*` | The rendered ocean, imported from GodotOceanWaves and [changed](THIRD_PARTY.md#changes-to-godotoceanwaves) |
 | `assets/wake/` | Ship waves on the GPU, wake mask, distant ship waves |
 | `assets/sky/` | Sky, sunlight, moonlight and clock |
-| `assets/sim/` | Weather, harbour autopilot, harbour terrain, spray drawing |
+| `assets/sim/` | Weather, harbour autopilot, harbour terrain, spray and smoke drawing |
 | `assets/player/` | Cameras, walking, status bar, settings, graphics presets |
 | `assets/vessels/`, `vessels/` | Ship loader, and the built-in ship |
 | `assets/harbour/`, `harbours/` | Harbour loader, and the demo harbour |
@@ -54,12 +54,12 @@ An arrow means "uses".
    simulation run slower than real time instead of piling up work.
 2. `advance()` runs the whole physics steps (1/120 s) that fit. Before each it calls back to let
    the autopilot give its orders. The ship-wave grid then takes one step for the whole frame.
-3. Draw everything at one moment, `SimWorld.get_render_time()`: the water, sky, ship, wake, spray and
+3. Draw everything at one moment, `SimWorld.get_render_time()`: the water, sky, ship, wake, spray, smoke and
    distant waves.
 4. Update the camera and the on-screen controls.
 
 Inside a step, C++ evaluates the sea, sums the forces on each body (buoyancy, damping,
-manoeuvring, wind, wave drift, lines, tugs, contact), moves it, and records its wake, spray and
+manoeuvring, wind, wave drift, lines, tugs, contact), moves it, and records its wake, spray, smoke and
 distant waves.
 
 Physics owns time and rendering follows it. The render time falls between the last two physics steps,

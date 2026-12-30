@@ -52,6 +52,7 @@ This order is a recommendation, not a decision, and starts after the architectur
 | Shallow water and banks | Partial | Wider turns, extra drag, squat, and suction toward quays and banks | Bank strength is a rough estimate. Propeller and rudder ignore the depth. |
 | Propellers and thrusters | Partial | Single and twin screws, bow and stern thrusters, and steerable pods | Sideways kick when going astern, and thrust loss when the propeller lifts out |
 | Engine | Basic | Shaft speed follows the order at a fixed rate. | Power and load limits, fuel, starting and stopping, failures |
+| Exhaust smoke | Basic | Smoke from the funnel follows engine power, rises while hot and drifts with the wind. | Cold starts and sudden load making it blacker, downdraught behind the superstructure |
 | Wind on the ship | Partial | Steady wind pushes, heels and turns the ship, using the model's own side area. | Gusts, and shelter behind land or other ships |
 | Waves pushing the ship | Basic | One average push along the waves | Turning effect, and dependence on wave length |
 | Loading and ballast | Basic | Weight and balance are fixed when the ship is loaded. | Cargo, ballast and fuel that change draft and stability during play |

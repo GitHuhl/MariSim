@@ -165,7 +165,7 @@ gamma_pos xR aspect`.
 `[wake]` shapes the foam path astern: `start_width` (m, default 0.7 × beam), `spread` (m per √s,
 default 0.3 × beam) and `max_age` (s, default 240).
 
-`[effects]` controls foam, ship waves and spray:
+`[effects]` controls foam, ship waves, smoke and spray:
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -175,6 +175,8 @@ default 0.3 × beam) and `max_age` (s, default 240).
 | `wave_amplitude` | 0.4 | Height of the ship's own waves |
 | `wave_source_smoothing` | 0.3 | Higher softens short ship waves |
 | `far_waves` | true | Waves that travel far from the ship |
+| `smoke` | 1.0 | Amount of smoke for the engines' power. 0 is none, 3 an old, badly run engine. |
+| `smoke_width` | From the engines' power | Width of each exhaust pipe, m |
 | `spray`, `spray_threshold`, `spray_rate`, `spray_plunge` | true, 1.2 m/s, 120, 1.0 | Lower the threshold for light, fast boats |
 
 ## Preparing the model
@@ -186,6 +188,7 @@ Set these up by naming objects in Blender. Names ignore upper and lower case.
 | `physics_hull`, or a name ending in `_physics`, `-col`, `-colonly` or `-convcolonly`, or starting with `COL_` | Mesh | The hull used for floating. Never drawn. |
 | `camera_bridge` | Empty | The helmsman's eye for the bridge view. On-foot view starts below it. |
 | `spawn_crew` | Empty | Start of the on-foot view, if not the bridge. Put it at eye height. |
+| `smoke1`, `smoke2` and so on, as many as you like | Empty | Where [smoke](#smoke) comes out: a funnel or an exhaust pipe |
 | `walk_collision` (any ending) | Mesh | What people walk on and bump into. Never drawn. |
 
 For an empty, use *Add > Empty > Plain Axes*. Its local **+Y** axis must point where the person
@@ -209,6 +212,19 @@ higher than 0.45 m (0.15 to 0.25 m looks right). Anything higher is a wall. With
 `walk_collision` the drawn model is walked on. Add one if the model has gaps, glass, thin rails or
 ladders.
 
+### Smoke
+
+Put an empty named `smoke1` at the mouth of the funnel, and `smoke2`, `smoke3` and so on at any others.
+Smoke leaves from the empty's origin and blows the way its local **+Z** axis (blue) points. A new empty
+blows straight up. Tilt it for an exhaust in the side or stern.
+
+- The smoke follows the power the engines are making, thrusters included. A stopped engine makes none.
+- All outlets share it equally. Two funnels don't make twice the smoke.
+- The wind bends it and carries it off. A strong wind also thins it.
+- Big engines smoke more than small ones, by themselves. `smoke` and `smoke_width` under
+  [`[effects]`](#fine-tuning) change it for one ship.
+- Without an engine there is no smoke, and without a `smoke1` there is none either.
+
 ### Drawing
 
 Every surface is drawn from both sides, whatever the material's `doubleSided` setting says. Open hulls,
@@ -226,7 +242,7 @@ thin plating and faces that point the wrong way don't disappear from one side.
 
 ## Not supported yet
 
-Paint schemes, sounds, thumbnails, navigation lights, smoke, moving parts, mooring points and extra
+Paint schemes, sounds, thumbnails, navigation lights, moving parts, mooring points and extra
 cameras from the model, zipped ships, and reloading a changed ship without a restart.
 [Features](trackers/features.md#user-vessels-and-environments) tracks these. Scripts in a ship
 folder are never run.

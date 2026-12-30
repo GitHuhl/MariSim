@@ -106,6 +106,14 @@ public:
 	// interpolated render time, render space; at most `capacity` instances, unused ones zero
 	// (scale 0). Color: (age / life, size, 0, 1).
 	godot::PackedFloat32Array get_spray_buffer(int capacity) const;
+	// Where exhaust smoke leaves the ship (physics/smoke.h): one position and one direction it blows
+	// (vessel frame) per outlet. amount: 1 = normal, 0 = none; width: bore in m, 0 = from the engines.
+	void set_body_smoke(int id, const godot::PackedVector3Array &positions, const godot::PackedVector3Array &directions, double amount, double width);
+	// Smoke as MultiMesh instance data, like get_spray_buffer(). X axis: the puff's
+	// radius long. Y axis: how far, and which way, it is drawn out.
+	// Color: (optical depth through its middle, 0, 0, 1).
+	godot::PackedFloat32Array get_smoke_buffer(int capacity) const;
+	int get_smoke_count() const;
 	// Propulsion (step 9): MMG manoeuvring with a propeller and rudder. settings (all optional):
 	// draft (m, default: current immersion), max_rpm, rpm_rate (rpm/s), max_rudder_deg,
 	// rudder_rate_deg (deg/s), prop_diameter (m), rudder_area (m^2), coefficients (Dictionary of

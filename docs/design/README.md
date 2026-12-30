@@ -12,6 +12,7 @@ missing see the [trackers](../trackers/README.md); for the overall structure see
 | [Shores and obstacles](obstacles.md) | Quays, breakwaters, beaches, shallow water in the wave solver | 7 |
 | [Ship handling](manoeuvring.md) | Steering, propulsion, shallow water, wind | 9 |
 | [Harbour work](harbour-work.md) | Lines, tugs, contact, the autopilot | 9 |
+| [Smoke](smoke.md) | Exhaust smoke: engine power, wind, drawing | |
 | [Sky](sky.md) | Daylight, Moon, stars, exposure | |
 | [Rendering](rendering.md) | Lighting presets, shadows, views, frame cost | |
 

@@ -65,11 +65,15 @@ struct MmgOutput {
 
 MmgOutput mmg_forces(const MmgCoefficients &c, const MmgInput &in);
 
-// Added masses (kg) and added yaw inertia (kg m^2) of a hull of length L and draft d.
 // Thrust (N) of one propeller of the coefficients' diameter at `rpm`, advancing at surge `u`
 // (straight-ahead wake fraction): for twin screws, each shaft on its own.
 double shaft_thrust(const MmgCoefficients &c, double u, double rpm, double length, double rho);
 
+// Power (W) it takes to turn that propeller, from its torque. K_Q follows K_T closely (Wageningen B4
+// at pitch ratio 0.8: K_Q = 0.0066 + 0.089 K_T).
+double shaft_power(const MmgCoefficients &c, double u, double rpm, double length, double rho);
+
+// Added masses (kg) and added yaw inertia (kg m^2) of a hull of length L and draft d.
 void mmg_added_mass(const MmgCoefficients &c, double length, double draft, double rho, double &mx, double &my, double &jz);
 
 } // namespace marisim::physics

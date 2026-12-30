@@ -202,6 +202,38 @@ void World::harbour_forces(int index, const BodyKinematics &k, Vec3 &force, Vec3
 	}
 }
 
+namespace {
+
+// Bow thrusters and pods give about 150 N of thrust per kW at full power.
+constexpr double THRUSTER_WATTS_PER_NEWTON = 6.5;
+
+} // namespace
+
+double engine_power(const HullBody &b) {
+	double power = 0.0;
+	const Propulsion &p = b.propulsion;
+	if (p.enabled) {
+		auto shaft = [&](double rpm) { return shaft_power(p.coefficients, p.u, rpm, b.hull_length, b.hydro.water_density); };
+		power += p.shaft_offset > 0.0 ? shaft(p.rpm_port) + shaft(p.rpm_stbd) : shaft(p.rpm);
+	}
+	for (const Thruster &t : b.thrusters) {
+		power += THRUSTER_WATTS_PER_NEWTON * t.max_thrust * std::pow(std::abs(t.level), 1.5);
+	}
+	return power;
+}
+
+double full_engine_power(const HullBody &b) {
+	double power = 0.0;
+	const Propulsion &p = b.propulsion;
+	if (p.enabled) {
+		power += (p.shaft_offset > 0.0 ? 2.0 : 1.0) * shaft_power(p.coefficients, 0.0, p.max_rpm, b.hull_length, b.hydro.water_density);
+	}
+	for (const Thruster &t : b.thrusters) {
+		power += THRUSTER_WATTS_PER_NEWTON * t.max_thrust;
+	}
+	return power;
+}
+
 Vec3 propeller_point_hull(const HullBody &b) {
 	const double mid = b.bow_point_hull.z + 0.5 * b.hull_length;
 	const double diameter = b.propulsion.coefficients.prop_diameter * b.hull_length;
@@ -259,6 +291,10 @@ void World::step() {
 	const OceanSurface ocean_surface(waves);
 	const WaterSurface &water = waves.cascade_count() > 0 ? static_cast<const WaterSurface &>(ocean_surface) : flat;
 
+	int outlets = 0;
+	for (const HullBody &b : bodies) {
+		outlets += int(b.smoke_outlets.size());
+	}
 	for (HullBody &b : bodies) {
 		b.previous = b.state;
 		apply_orders(b);
@@ -398,8 +434,13 @@ void World::step() {
 		const Vec3 stern = b.hull_origin() + b.rotation() * b.wake.settings.stern_point_hull;
 		b.wake.record(time() + dt, stern.x, stern.z, std::hypot(b.state.velocity.x, b.state.velocity.z));
 		spray_field.emit(b.spray, b.last.waterline, k.centre_of_mass, k.velocity, k.angular_velocity, time() + dt, dt, b.spray_accumulator);
+		if (!b.smoke_outlets.empty()) {
+			smoke_field.emit(b.smoke, b.smoke_outlets, engine_power(b), full_engine_power(b), b.hull_origin(), b.rotation(), b.state.centre_of_mass,
+					b.state.velocity, b.angular_velocity(), wind, time() + dt, dt, outlets, b.smoke_accumulator);
+		}
 	}
 	spray_field.expire(time() + dt);
+	smoke_field.expire(time() + dt);
 
 	// Far-field wave particles, on their own fixed interval (whole steps).
 	const int64_t every = std::max<int64_t>(1, int64_t(std::llround(far_wave_interval / dt)));

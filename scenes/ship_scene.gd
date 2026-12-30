@@ -33,6 +33,7 @@ var ship_waves := ShipWaves.new()
 var wake := WakeRenderer.new()
 var far := FarWaveRenderer.new()
 var spray := SprayRenderer.new()
+var smoke := SmokeRenderer.new()
 var cams := ShipCameras.new()
 var hud := ShipHud.new()
 var settings := SettingsPanel.new()
@@ -101,7 +102,8 @@ func _begin_ship(obstacles : WakeObstacles = null, vessel_paths := PackedStringA
 	far.redraw_every = 2
 	far.redraw_phase = 1
 	add_child(spray)
-	for n in [wake, far, spray]: GraphicsQuality.exclude_from_gi(n)
+	add_child(smoke)
+	for n in [wake, far, spray, smoke]: GraphicsQuality.exclude_from_gi(n)
 	add_child(settings)
 	settings.setup(weather, sky, graphics, aa, vessel_paths, vessel_names, current_vessel)
 	var com : PackedFloat64Array = sim.get_body_state(ship_id).centre_of_mass
@@ -155,6 +157,7 @@ func sync_visuals() -> void:
 	wake.update()
 	far.update(sim)
 	spray.update(sim)
+	smoke.update(sim)
 	_sync()
 	cams.update(get_process_delta_time())
 	_hud()
