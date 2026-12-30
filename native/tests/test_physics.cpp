@@ -217,6 +217,85 @@ void test_damping() {
 	check(zeta > 0.05 && zeta < 0.4, "default drag gives ship-like heave damping ratio", zeta, 0.4);
 }
 
+// Water that is flat over the whole hull, but at the crest of a long wave (wave number k) and
+// rising: what linear wave theory gives there, in closed form.
+class LongWaveCrest : public WaterSurface {
+public:
+	double amplitude = 0.0, k = 0.0, rise = 0.0;
+	double height(double, double, double *) const override { return amplitude; }
+	ocean::WaterMotion below(double, double, double depth, double, const double *) const override {
+		return { amplitude * std::exp(-k * depth), rise * std::exp(-k * depth) };
+	}
+};
+
+// Wave pressure fades with depth, and only vertical motion relative to the water is damped.
+void test_waves_at_depth() {
+	const HullMesh box = make_box_hull(L, B, D);
+	BodyKinematics k;
+	k.rotation = Mat3();
+	k.hull_origin = { 0, -T, 0 };
+	k.centre_of_mass = { 0, -T / 2, 0 };
+	k.mass = RHO * L * B * T;
+	k.hull_length = L;
+	k.hull_area = 2 * (L * B + (L + B) * D);
+	HydroWorkspace ws;
+	HydroResult r;
+	LongWaveCrest crest;
+	crest.amplitude = 0.5;
+	crest.k = 0.1;
+	compute_hydro_forces(box, k, crest, no_damping(), 0.0, ws, r);
+	const double exact = RHO * G * L * B * (T + 0.5 * std::exp(-0.1 * (T + 0.5)));
+	check(std::abs(r.hydrostatic_force.y - exact) < 1e-9 * exact, "box on a crest: lift = rho g L B (T + a exp(-k d))", r.hydrostatic_force.y, exact);
+
+	HydroParams damping;
+	damping.slamming = false;
+	crest.amplitude = crest.k = 0.0;
+	crest.rise = k.velocity.y = 0.7;
+	compute_hydro_forces(box, k, crest, damping, 0.0, ws, r);
+	const double with_water = length(r.force - r.hydrostatic_force);
+	crest.rise = 0.0;
+	compute_hydro_forces(box, k, crest, damping, 0.0, ws, r);
+	const double still = length(r.force - r.hydrostatic_force);
+	check(with_water < 1e-9 * still && still > 1e4, "rising with the water: no damping force (N)", with_water, 1e-9 * still);
+}
+
+// A stopped ship is carried along by the waves, but slowly, and the way they run.
+// With still-water damping and wave pressure that ignores depth this gives 3.8 kn.
+void test_wave_drift() {
+	ocean::CascadeParams sea;
+	sea.tile_length_x = sea.tile_length_y = 88.0;
+	sea.displacement_scale = 0.6;
+	sea.wind_speed = 10.0;
+	sea.wind_direction_deg = -90.0; // toward -z: from right astern
+	sea.fetch_length_km = 150.0;
+	sea.seed_x = 1234;
+	sea.seed_y = -4321;
+	World w;
+	w.set_fixed_dt(1.0 / 60.0);
+	w.add_ocean_cascade(sea, 120.0);
+	double variance = 0.0;
+	for (int i = 0; i < 1600; ++i) {
+		const double h = w.ocean_height(2.2 * (i % 40), 2.2 * (i / 40));
+		variance += h * h / 1600.0;
+	}
+	const HullMesh hull = make_ship_hull(ShipHullShape());
+	w.add_hull_body(hull, RHO * displaced_volume_at_draft(hull, 3.5), { 0, 4.5, 1.0 }, { 15, 15.6, 4.56 }, { 0, -3.5, 0 }, 0.0);
+	w.estimate_mmg(0, 3.5);
+	w.enable_mmg(0, 3.5);
+	w.body(0).far_waves = false;
+	const auto run = [&](double seconds) {
+		const double z = w.body(0).state.centre_of_mass.z;
+		for (int i = 0; i < int(seconds * 60.0); ++i) {
+			w.step();
+		}
+		return (z - w.body(0).state.centre_of_mass.z) / seconds;
+	};
+	run(120.0);
+	const double knots = run(120.0) * 1.94384;
+	std::printf("INFO stopped 60 m ship, waves Hs %.1f m from astern: carried along at %.2f kn\n", 4.0 * std::sqrt(variance), knots);
+	check(knots > 0.0 && knots < 3.3, "waves carry a stopped ship along slowly (kn)", knots, 3.3);
+}
+
 World wave_world(const Vec3 &position) {
 	World w;
 	ocean::CascadeParams c1;
@@ -1541,6 +1620,8 @@ int main() {
 	test_heave_period();
 	test_roll();
 	test_damping();
+	test_waves_at_depth();
+	test_wave_drift();
 	test_advance_clock();
 	test_render_clock();
 	test_speed_control();

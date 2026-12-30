@@ -30,8 +30,11 @@ At the 0.55 ms per step measured on a Radeon Renoir laptop, that allows about 7x
 
 - **Buoyancy.** Every hull triangle is cut at the waterline, using the sea height at its corners.
   Pressure on the wet part is integrated exactly, so there is no need for finer triangles.
+- **Waves at depth.** The waves' part of the pressure fades with depth below the surface, so a short
+  wave barely lifts a deep hull.
 - **Damping.** Pressure drag and suction in Kerner's style stand in for the waves a moving hull
-  radiates. Skin friction follows ITTC-57. Slamming comes from how fast the submerged volume grows.
+  radiates. Vertical speed is measured against the rising and falling water, not against still water.
+  Sideways, the water is taken as still. Skin friction follows ITTC-57. Slamming comes from how fast the submerged volume grows.
 - **Rigid body.** Double precision, semi-implicit Euler, quaternion orientation. Mass, centre of
   gravity and radii of gyration describe the loading and are given separately from the hull shape.
 - **Added mass** (ships with propulsion): the water that moves with the hull. Heave gets as much as
@@ -46,11 +49,29 @@ Checked against theory in the unit tests:
 | Heave period, 2π√(T/g) | 3.475 s, exact |
 | Roll period, 2πk/√(g·GM) | 9.09 s, theory 9.10 s |
 | Angle of loll with negative GM | 25.7°, exact |
+| Lift on a box at the crest of a long wave, ρgLB(T + a·e^(−kd)) | Exact |
 | Effect of added mass on heave and roll periods | × 1.414 and × 1.096, theory √2 and √1.2 |
 | Same motion 100 km from the origin | Within 1e-9 m |
 | Repeated runs | Bit-identical |
 
-Cost: 0.85 ms per step for a 610-triangle ship, including the sea.
+Cost: about 0.9 ms per step for a 610-triangle ship, including the sea.
+
+### Waves carrying a ship along
+
+Damping takes energy from the waves, and the hull is pushed along by that energy divided by the wave
+speed. With the wind's and the average wave push off, waves from ahead or astern carry the stopped
+demo coaster at 0.9 kn when they are 1.5 m high, and at 1.4 to 2.7 kn at 3.3 m. No measurement of a
+real ship this size was found to check that against.
+
+Under full power she makes 12.2 kn in calm water. Mean speed over the ground, with wind and waves:
+
+| Weather | Into it | Across | Before it |
+| --- | --- | --- | --- |
+| Moderate breeze, waves 1.5 m | 10.8 kn | | 12.0 kn |
+| Near gale, 3.3 m | 6.3 kn | 11.4 kn | 12.4 kn |
+| Gale, 4.2 m | 3.0 kn | 9.6 kn | 11.9 kn |
+
+Each is 3 minutes on a held heading, after 3 minutes to settle.
 
 ## Large distances
 

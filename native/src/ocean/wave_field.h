@@ -5,6 +5,10 @@
 // ships), evolves them in time exactly as spectrum_modulate.glsl does, and inverse-FFTs them
 // onto a small periodic grid. Sampling uses Catmull-Rom interpolation of that grid.
 //
+// Below the surface a wave's pressure and motion die away with depth, short waves first
+// (linear wave theory). For hulls, each cascade can also keep that part of the sea at a few
+// depths, on coarser grids the deeper they are.
+//
 // Coordinates are absolute world metres in double precision (floating origin: callers never
 // pass rebased positions). Pure C++ (no Godot), deterministic.
 
@@ -20,12 +24,19 @@ struct Vec3d {
 	double x = 0.0, y = 0.0, z = 0.0;
 };
 
+// The sea a given distance below the surface, at one rest position.
+struct WaterMotion {
+	double head = 0.0; // m: the waves' share of the pressure, as height of water
+	double rise = 0.0; // m/s: vertical speed of the water, up positive
+};
+
 class CascadeField {
 public:
 	// band < 0: every GPU bin, grid == map_size (reference mode, reproduces the GPU texture).
 	// band >= 0: bins with |index - map_size/2| <= band on both axes, on a grid x grid FFT.
 	// Returns false (and leaves the field empty) on invalid parameters.
-	bool init(const CascadeParams &params, int band, int grid);
+	// below_surface: also evaluate what below() needs.
+	bool init(const CascadeParams &params, int band, int grid, bool below_surface = false);
 
 	// Recompute the grid for this cascade's wave time (the `time` the GPU pipeline uses).
 	void evaluate(double time);
@@ -40,6 +51,13 @@ public:
 	Vec3d sample_exact(double x, double z) const;
 	// sample() plus its derivatives along world x and z (of the same interpolant).
 	void sample_with_gradient(double x, double z, Vec3d &d, Vec3d &d_dx, Vec3d &d_dz) const;
+
+	// Waves `depth` m below the surface (>= 0) over the point whose rest position is (x, z),
+	// interpolated between the depth levels. At depth 0, head is sample().y and rise its rate of
+	// change. Zero without below_surface.
+	WaterMotion below(double x, double z, double depth) const;
+	// Same by direct summation over the kept bins: exact, O(bins) per call. For tests.
+	WaterMotion below_exact(double x, double z, double depth) const;
 
 	// Fraction of the cascade's height variance carried by the kept bins (computed on demand,
 	// costs a pass over all map_size^2 bins).
@@ -63,6 +81,22 @@ private:
 		double omega;
 	};
 
+	// The waves at one depth: real part head, imaginary part rise.
+	struct DepthLevel {
+		struct LevelBin {
+			int bin, cell;
+			double head, rise; // what is left of the surface amplitude at this depth
+		};
+		double depth = 0.0;
+		int m = 0;
+		std::vector<LevelBin> bins;
+		std::vector<int> nonzero_rows;
+		InverseFFT2D fft;
+		std::vector<Complex> grid;
+	};
+	void add_level(double depth);
+	WaterMotion sample_level(int level, double ux, double uz) const; // level -1: the surface
+
 	CascadeParams p;
 	SpectrumInputs in{};
 	int band_limit = -1;
@@ -73,6 +107,10 @@ private:
 	std::vector<Complex> layer0, layer1; // packed exactly like FFT_DATA layers 0 and 1
 	std::vector<Complex> coeff0, coeff1; // per-bin layer coefficients at the last evaluate()
 	std::vector<double> disp_x, disp_y, disp_z;
+	bool has_below = false;
+	std::vector<DepthLevel> levels; // from shallow to deep
+	std::vector<Complex> height_now, rise_now; // per-bin, at the last evaluate() (has_below only)
+	std::vector<double> surface_rise; // on the surface grid (has_below only)
 };
 
 // Waves flatten toward the shore: the whole displacement is scaled by
@@ -89,6 +127,7 @@ public:
 	struct Settings {
 		double min_wavelength = 4.0; // shortest wave kept for physics (m)
 		int oversample = 2; // grid nodes per Nyquist sample of the shortest kept wave
+		bool below_surface = false; // also keep the waves at depth, for below()
 	};
 
 	void set_settings(const Settings &s) { settings = s; }
@@ -119,6 +158,10 @@ public:
 	// Same, warm-started: (offset_x, offset_z) is the horizontal displacement found last time
 	// for a nearby query (e.g. the same hull vertex one physics step ago) and is updated.
 	double height_warm(double x, double z, double &offset_x, double &offset_z, int iterations = 5, double *residual = nullptr) const;
+
+	// Waves `depth` m below the surface over the point with rest position (x, z); needs
+	// Settings::below_surface.
+	WaterMotion below(double x, double z, double depth) const;
 
 private:
 	Settings settings;
