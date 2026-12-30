@@ -203,6 +203,8 @@ should swing with the motor goes under `outboard1` or is part of its mesh.
 - The wheel turns the motors, 30° at full helm. There is no separate rudder unless you add one: the
   motors' legs, measured from the mesh below the origin, steer a little even when they are stopped.
 - Their thrust is estimated for the top speed of a boat that doesn't plane. Planing isn't simulated.
+- Try a small boat in calm weather first (*F1*). Waves of 2 m still
+  [carry her along](trackers/known-problems.md#waves-carry-small-boats-along).
 - One [`[propulsion.<name>]`](#engines-propulsionname) section with `type="outboard"` can set `max_thrust`,
   `max_angle`, `rate` and `turn_rate` for all of them.
 

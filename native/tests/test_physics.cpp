@@ -635,6 +635,31 @@ void test_estimate_loading() {
 			draft, s.mass / 1000, s.centre_of_gravity.y, s.gm, s.roll_period, r.hull.triangle_count());
 }
 
+void test_rudder_astern() {
+	MmgCoefficients c = mmg_estimate(6.0, 2.2, 0.55, 0.65);
+	c.rudder_area = 0.1;
+	MmgInput in;
+	in.length = 6.0;
+	in.draft = 0.55;
+	in.rudder = 0.3;
+	in.u = 2.0;
+	const double ahead = mmg_forces(c, in).rudder_force;
+	in.u = -2.0;
+	const double astern = mmg_forces(c, in).rudder_force;
+	check(ahead > 0.0 && astern < 0.0, "rudder going astern: pushes the other way (N)", astern, ahead);
+	// Amidships she can only lose energy to it, whichever way she goes.
+	bool loses = true;
+	in.rudder = 0.0;
+	for (double u : { -3.0, -1.0, 1.0, 3.0 }) {
+		for (double v : { -1.0, 1.0 }) {
+			in.u = u;
+			in.v = v;
+			loses = loses && mmg_forces(c, in).rudder_force * v > 0.0; // + force is to port
+		}
+	}
+	check(loses, "rudder amidships resists sideways motion, ahead and astern");
+}
+
 // A small boat of five big quads, each split along the same diagonal going round her: a twisted
 // side then bulges on one hand and is hollow on the other, as in any model made of quads.
 std::vector<Vec3> quad_boat() {
@@ -1801,6 +1826,7 @@ int main() {
 	test_hull_pressure_patch();
 	test_estimate_loading();
 	test_small_boat_upright();
+	test_rudder_astern();
 	test_thrust_and_wake_in_world();
 	test_clear_ocean_cascades();
 	test_waves_determinism_and_translation();

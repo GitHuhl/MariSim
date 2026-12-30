@@ -101,9 +101,8 @@ MmgOutput mmg_forces(const MmgCoefficients &c, const MmgInput &in) {
 			const double a = up + c.kappa * (slip - up);
 			ur = c.epsilon * std::sqrt(eta * a * a + (1.0 - eta) * up * up);
 		}
-		const double ur2 = ur * ur + vr * vr;
-		const double alpha = in.rudder - std::atan2(vr, std::max(std::abs(ur), 1e-6)) * (ur >= 0.0 ? 1.0 : -1.0);
-		return 0.5 * rho * area * ur2 * f_alpha * std::sin(alpha);
+		// The water's speed across the blade, times its speed: against the blade's own motion, ahead or astern.
+		return 0.5 * rho * area * f_alpha * std::hypot(ur, vr) * (ur * std::sin(in.rudder) - vr * std::cos(in.rudder));
 	};
 	double fn = 0.0;
 	if (in.rudders.empty()) {

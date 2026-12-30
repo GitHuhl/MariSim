@@ -67,6 +67,8 @@ The demo coaster makes 12.7 knots at full ahead and has a tactical diameter of 2
   within half a diameter of its line, and none otherwise. Without placed rudders there is one behind each
   propeller. Kicking a stopped 60 m hull ahead for 15 s against hard rudder swings her 26° in 30 s, with the
   rudder force at 72 kN; coasting at 1 m/s with the engine stopped, she turns 4°.
+- **Going astern**, a rudder pushes the other way for the same helm, and amidships it still resists sideways
+  motion.
 - **Outboards** are azimuth drives that full helm turns 30°. Their legs count as a rudder turned with them:
   without it, the hull alone doesn't hold a course. A boat with outboards also gets a small skeg, a guess.
 - **Ships with only pods** use the same hull forces, without a main propeller.

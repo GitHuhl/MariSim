@@ -58,6 +58,15 @@ The open-ocean scene fully loads every installed ship at each start, just to sho
 `marisim-vessel init` writes its guesses into `dynamics.cfg`, and the checker then no longer lists
 them as estimated.
 
+### Waves carry small boats along
+
+*Seen.*
+
+A 6 m boat in the open ocean's usual 2 m waves is carried backwards at up to 6 m/s with both outboards full
+ahead, and in a near gale she surfs faster than that and rolls onto her side. In calm water and in the
+lightest two weather settings she handles normally. The likely parts: damping turns into a push along the
+waves, resistance doesn't rise steeply above hull speed, and the water's own motion inside a wave is left out.
+
 ### The reference tanker turns too tightly
 
 *Seen.*
