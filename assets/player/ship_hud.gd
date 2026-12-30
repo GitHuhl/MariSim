@@ -29,7 +29,6 @@ const PORT := Color("e2574c")
 const STARBOARD := Color("35b27a")
 const BOLD := preload("res://assets/fonts/Barlow-SemiBold.ttf")
 const REGULAR := preload("res://assets/fonts/Barlow-Medium.ttf")
-const POD_HELM_DEG := 45.0 ## physics/orders.h POD_HELM_ANGLE
 
 ## Moving one engine lever moves them all.
 var linked := true:
@@ -62,8 +61,9 @@ func _ready() -> void:
 	add_child(root)
 	_build_bar()
 
-## units: SimWorld.get_body_units(); max_rudder_deg: the ship's; autopilot: there is one here.
-func setup(units : Array, max_rudder_deg : float, autopilot := false) -> void:
+## units: SimWorld.get_body_units(); max_rudder_deg: the ship's; autopilot: there is one here;
+## rudder: she has one even if she has no engine.
+func setup(units : Array, max_rudder_deg : float, autopilot := false, rudder := false) -> void:
 	_units = units
 	_pilot.disabled = not autopilot
 	_pilot.mouse_filter = Control.MOUSE_FILTER_STOP if autopilot else Control.MOUSE_FILTER_IGNORE
@@ -75,8 +75,11 @@ func setup(units : Array, max_rudder_deg : float, autopilot := false) -> void:
 	_link = null
 	var main := _of_type(["engine", "pod"])
 	if not main.is_empty():
-		_max_deg = max_rudder_deg if units[main[0]].type == "engine" else POD_HELM_DEG
-		_build_wheel("Rudder" if units[main[0]].type == "engine" else "Pods")
+		_max_deg = max_rudder_deg if units[main[0]].type == "engine" else units[main[0]].helm_deg
+		_build_wheel("Rudder" if units[main[0]].type == "engine" else "Motors" if units[main[0]].outboard else "Pods")
+	elif rudder:
+		_max_deg = max_rudder_deg
+		_build_wheel("Rudder")
 	if not units.is_empty(): _build_levers(main, _of_type(["tunnel"]))
 
 ## Returns true when the event was used (Tab).
@@ -106,8 +109,8 @@ func show_state(s : Dictionary) -> void:
 	if units.size() != _units.size(): return
 	if wheel != null:
 		var helm : float = s.get("helm", 0.0)
-		var main : Dictionary = units[_of_type(["engine", "pod"])[0]]
-		wheel.show_helm(helm, main.turned if main.type == "pod" else s.get("rudder_deg", 0.0) / _max_deg)
+		var main := _of_type(["engine", "pod"])
+		wheel.show_helm(helm, units[main[0]].turned if not main.is_empty() and units[main[0]].type == "pod" else s.get("rudder_deg", 0.0) / _max_deg)
 		var deg := roundi(absf(helm) * _max_deg)
 		_helm_text.text = "Midships" if deg == 0 else "Order %d° %s" % [deg, _side(helm)]
 	for i in levers:
@@ -135,7 +138,7 @@ func _of_type(types : Array) -> Array:
 func _unit_name(i : int) -> String:
 	var plain := func(u : Dictionary) -> String:
 		if u.type == "tunnel": return "Bow thruster" if u.at_bow else "Stern thruster"
-		return ["Port %s", "%s", "Stbd %s"][int(u.side) + 1] % u.type
+		return ["Port %s", "%s", "Stbd %s"][int(u.side) + 1] % ("motor" if u.get("outboard", false) else u.type)
 	var text : String = plain.call(_units[i])
 	var same := range(_units.size()).filter(func(j): return plain.call(_units[j]) == text)
 	text = text[0].to_upper() + text.substr(1)

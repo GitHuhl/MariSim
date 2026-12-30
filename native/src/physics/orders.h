@@ -14,7 +14,7 @@ struct HullBody;
 struct PropulsionUnit {
 	enum Type { ENGINE, POD, TUNNEL };
 	Type type = ENGINE;
-	// ENGINE: -1 port shaft, +1 starboard shaft, 0 the only one. POD, TUNNEL: index in
+	// ENGINE: index in Propulsion::shafts (0 when that's empty). POD, TUNNEL: index in
 	// HullBody::thrusters.
 	int index = 0;
 	// -1..1. ENGINE and POD: + ahead. TUNNEL: + pushes that end of the ship to starboard.
@@ -23,11 +23,9 @@ struct PropulsionUnit {
 
 struct ShipOrders {
 	double helm = 0.0; // -1 hard to port .. 1 hard to starboard
-	std::vector<PropulsionUnit> units; // empty: the body takes no orders
+	std::vector<PropulsionUnit> units; // empty: nothing but a rudder, if that
+	bool taken = false; // the body takes orders (list_units() was called)
 };
-
-// How far pods turn at full helm.
-constexpr double POD_HELM_ANGLE = 45.0 * 3.14159265358979323846 / 180.0; // rad
 
 // (Re)lists the units of `b` from its propulsion and thrusters; units it already had keep
 // their orders. Call after changing either.

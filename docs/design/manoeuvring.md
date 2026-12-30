@@ -51,17 +51,30 @@ Estimated coefficients for KVLCC2's dimensions, against her measured ones: Nv �
 
 The demo coaster makes 12.7 knots at full ahead and has a tactical diameter of 2.0 to 2.4 lengths.
 
-## Thrusters and twin screws
+## Propellers and thrusters
 
 - **Tunnel thrusters** push sideways where they are mounted, and fade with speed: thrust ÷ (1 + u²),
   so half at 1 m/s and a fifth at 2 m/s.
 - **Azimuth drives** turn at a limited rate and lose a little thrust to inflow.
-- **Twin screws** each have their own shaft speed and push at their own shaft, so splitting them turns
-  the ship. The hull and rudder see the average slipstream.
+- **Several propellers**, any number, each have their own shaft speed and push at their own distance from
+  the centreline, so splitting them turns the ship. The hull sees the average slipstream. Shaft
+  slope doesn't change the push.
+- **Propellers from the model** (`propeller_shape`): diameter from the vertex farthest from the shaft, and
+  direction from the slant of the surface (area-weighted product of the normal's parts along the shaft and
+  along the turn). Full rpm is solved so that together they match one estimated propeller's thrust at the
+  speed she reaches with it: four small ones gave 3.93 m/s against 3.92.
+- **Rudders** share the area between them. Each one feels the wash of the propeller ahead of it if it stands
+  within half a diameter of its line, and none otherwise. Without placed rudders there is one behind each
+  propeller. Kicking a stopped 60 m hull ahead for 15 s against hard rudder swings her 26° in 30 s, with the
+  rudder force at 72 kN; coasting at 1 m/s with the engine stopped, she turns 4°.
+- **Going astern**, a rudder pushes the other way for the same helm, and amidships it still resists sideways
+  motion.
+- **Outboards** are azimuth drives that full helm turns 30°. Their legs count as a rudder turned with them:
+  without it, the hull alone doesn't hold a course. A boat with outboards also gets a small skeg, a guess.
 - **Ships with only pods** use the same hull forces, without a main propeller.
 
 Tests turn the coaster from rest with a bow thruster, spin a twin-screw ship nearly on the spot, and
-steer with a stern pod.
+steer with a stern pod. `tests/vessel_propellers.gd` loads a Blender export with four propellers.
 
 ## Shallow water and banks
 
