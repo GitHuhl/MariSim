@@ -323,6 +323,49 @@ void test_advance_clock() {
 	check(w.time() == 200.0 * w.fixed_dt(), "time is step_count * dt exactly", w.time(), 200.0 * w.fixed_dt());
 }
 
+// What is drawn: poses interpolated to render_time(), whatever the frame rate; callbacks and
+// callers that step by hand see the current state.
+void test_render_clock() {
+	const double frame = 1.0 / 144.0; // not a multiple of the step
+	World w = wave_world({ 0, 0, 0 });
+	World same = wave_world({ 0, 0, 0 });
+	int before = 0, after = 0;
+	bool current = true;
+	double last = 0.0, uneven = 0.0, pose = 0.0;
+	for (int i = 0; i < 300; ++i) {
+		const auto check_current = [&] {
+			Vec3 p;
+			Quat q;
+			w.render_pose(0, p, q);
+			current = current && w.render_time() == w.time() && length(p - w.body(0).hull_origin()) < 1e-12;
+		};
+		w.advance(
+				frame, 0, [&](double) { ++before; check_current(); }, [&](double) { ++after; check_current(); });
+		if (i >= 2) { // the first frame starts at 0, not a step before it
+			uneven = std::max(uneven, std::abs(w.render_time() - last - frame));
+		}
+		last = w.render_time();
+		const HullBody &b = w.body(0);
+		const double a = w.interpolation_alpha();
+		const Vec3 o0 = b.previous.centre_of_mass - b.previous.orientation.to_mat3() * b.centre_of_mass_hull;
+		Vec3 p;
+		Quat q;
+		w.render_pose(0, p, q);
+		pose = std::max(pose, length(p - (o0 + (b.hull_origin() - o0) * a)));
+	}
+	while (same.step_count() < w.step_count()) {
+		same.step();
+	}
+	check(before == w.step_count() && after == w.step_count(), "advance(): callbacks run once per step", before, double(w.step_count()));
+	check(current, "callbacks see the current state at any frame rate");
+	check(uneven < 1e-12, "render time moves one frame per frame at 144 fps (s)", uneven, 1e-12);
+	check(pose < 1e-12, "poses are interpolated to the render time (m)", pose, 1e-12);
+	check(same_state(w.body(0).state, same.body(0).state), "advance() with callbacks = bare steps, bit for bit");
+	check(same.render_time() == same.time(), "after a bare step() the render time is now", same.render_time(), same.time());
+	World slow = wave_world({ 0, 0, 0 });
+	check(slow.advance(10.0, 5) == 5 && slow.interpolation_alpha() < 1.0, "a long stall is dropped, not piled up", slow.interpolation_alpha(), 1.0);
+}
+
 void test_wake_trail() {
 	WakeTrail w;
 	w.settings.start_width = 8.0;
@@ -1430,6 +1473,7 @@ int main() {
 	test_roll();
 	test_damping();
 	test_advance_clock();
+	test_render_clock();
 	test_wake_trail();
 	test_hull_from_mesh();
 	test_hull_pressure_patch();

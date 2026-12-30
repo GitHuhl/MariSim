@@ -4,13 +4,12 @@
 
 ## Clock
 
-The step is fixed, 1/120 s by default, and time is exactly the step count times the step. The
-renderer is given the same time, so the drawn waves follow physics.
+The step is fixed, 1/120 s by default, and time is exactly the step count times the step.
 
-`SimWorld.advance(delta)` runs whole steps from real time and lets the renderer interpolate between
-the last two. The playable scenes call `step()` themselves instead, so they don't get that
-interpolation: see
-[Known problems](../trackers/known-problems.md#ocean-and-ship-are-slightly-out-of-sync).
+`SimWorld.advance(delta)` runs whole steps from real time, with optional callbacks before and after
+each one. Transforms are then interpolated between the last two steps, to `get_render_time()`. Inside
+the callbacks, and after a bare `step()`, they are the current state, so the autopilot's decisions
+don't depend on the frame rate.
 
 ## Floating
 

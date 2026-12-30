@@ -149,6 +149,9 @@ let
       gd --resolution 1280x720 --fixed-fps 30 --quit-after "$frames" \
         --write-movie "$out/buoys/frame.png" res://tests/ocean_buoys.tscn 2>&1 | tee -a "$log"
 
+      echo ">> drawn sea vs physics sea: same moment at 48 fps, same height near, far and over a beach"
+      gd --resolution 640x360 --fixed-fps 48 res://tests/surface_sync.tscn 2>&1 | tee -a "$log"
+
       echo ">> hull scene: ship on physics-driven waves, 7700 km from the origin -> $out/hull"
       mkdir -p "$out/hull"
       gd --resolution 1280x720 --fixed-fps 30 --quit-after 1000 \
@@ -186,6 +189,9 @@ let
 
       echo ">> vertical slice, physics only: the pilot takes the demo ship to sea and back alongside"
       godot4 --headless --path "$project" -s res://tests/slice_headless.gd 2>&1 | grep -v "^  t " | tee -a "$log"
+
+      echo ">> taking over from the pilot: the tugs stop, and it can carry on afterwards"
+      godot4 --headless --path "$project" -s res://tests/handover_headless.gd 2>&1 | tee -a "$log"
 
       echo ">> ship views: helm viewpoint, walking on deck (walls, jump, overboard)"
       godot4 --headless --path "$project" -s res://tests/ship_cameras.gd 2>&1 | tee -a "$log"

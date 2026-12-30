@@ -56,7 +56,8 @@ frame takes to draw. The sky is the fixed one, so the 103 MB sky data isn't need
 | `*_view_gpu` | graphics card time to draw the view |
 | `*_scripts` | scripts and physics, per frame |
 | `*_wave_layer_updates` | how many wave layers the graphics card recomputes per second |
-| `wave_layer_update_gpu` | graphics card time of one of those |
+| `wave_layer_update_gpu` | graphics card time of one of those with 1024² wave maps (High) |
+| `wave_layer_update_gpu_512` | the same with 512² maps (Low, Medium) |
 | `ship_waves_*_gpu` | graphics card time of the ship's own waves, once per frame: on Low's grid (`low`) and the finer one (`high`), in open water (`sea`) and near a shore (`coast`) |
 
 Times vary by a few percent between runs. Without a graphics card (software rendering) only

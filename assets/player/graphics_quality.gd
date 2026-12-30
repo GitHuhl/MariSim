@@ -110,6 +110,12 @@ static func apply_shadows(sun : DirectionalLight3D, level : Level) -> void:
 	sun.directional_shadow_blend_splits = level != Level.LOW
 	sun.directional_shadow_fade_start = 0.85
 
+## Texels across each wave map. The sea is the same at every size, and so is the ship's motion:
+## a smaller map only leaves out the finest ripples and flecks of foam. At 512 a wave layer has a
+## quarter of the texels to compute, every frame.
+static func wave_map_size(level : Level) -> int:
+	return 1024 if level == Level.HIGH else 512
+
 static func apply_aa(viewport : Viewport, level : Level, aa : AA) -> void:
 	if aa == AA.AUTO: aa = AA.MSAA_2X if level == Level.LOW else AA.SMAA
 	viewport.msaa_3d = {AA.MSAA_2X: Viewport.MSAA_2X, AA.MSAA_4X: Viewport.MSAA_4X, AA.MSAA_8X: Viewport.MSAA_8X}.get(aa, Viewport.MSAA_DISABLED)
@@ -122,12 +128,14 @@ static func apply_scale(viewport : Viewport, level : Level, scale := 0.0) -> voi
 	viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if scale < 1.0 else Viewport.SCALING_3D_MODE_BILINEAR
 	viewport.scaling_3d_scale = scale
 
-## The sea's mesh: 0.25 m vertex spacing near the camera (330 000 vertices), or 1 m (24 000)
-## below HIGH. The waves that move the surface are metres long, and the ripples come from the normal
+## The sea's mesh: 0.25 m vertex spacing near the camera (394 000 vertices with the horizon), or 1 m
+## (86 000) below HIGH. The waves that move the surface are metres long, and the ripples come from the normal
 ## maps, so the difference hardly shows; drawing the fine one is most of an integrated GPU's frame.
 static func apply_water(water : Node, level : Level) -> void:
 	var quality : int = water.MeshQuality.LOW if level < Level.HIGH else water.MeshQuality.HIGH
 	if water.mesh_quality != quality: water.mesh_quality = quality # rebuilds the mesh
+	var size := wave_map_size(level)
+	if water.map_size != size: water.map_size = size # rebuilds the maps
 
 ## The followed ship's own waves: 256 m around her in 0.5 m cells, or 1 m on LOW, a quarter of the
 ## work. Her waves are metres long either way.

@@ -246,6 +246,8 @@ void World::enable_mmg(int i, double draft, double max_rpm) {
 }
 
 void World::step() {
+	alpha = 1.0;
+	waves.set_shore(obstacles);
 	if (waves.cascade_count() > 0) {
 		for (size_t i = 0; i < time_offsets.size(); ++i) {
 			cascade_times[i] = time_offsets[i] + time();
@@ -436,18 +438,47 @@ ocean::KelvinSource World::kelvin_source(const HullBody &b) const {
 	return s;
 }
 
-int World::advance(double elapsed, int max_steps) {
+int World::advance(double elapsed, int max_steps, const StepCallback &before, const StepCallback &after) {
 	accumulator += std::max(0.0, elapsed);
 	int n = 0;
-	while (accumulator >= dt && n < max_steps) {
+	alpha = 1.0; // callbacks see the current state, whatever the frame rate
+	while (accumulator >= dt && (max_steps <= 0 || n < max_steps)) {
+		if (before) {
+			before(dt);
+		}
 		step();
 		accumulator -= dt;
 		++n;
+		if (after) {
+			after(dt);
+		}
 	}
-	if (n == max_steps && accumulator >= dt) {
+	if (accumulator >= dt) {
 		accumulator = std::fmod(accumulator, dt);
 	}
+	alpha = accumulator / dt;
 	return n;
+}
+
+void World::render_pose(int i, Vec3 &hull_origin, Quat &orientation) const {
+	const HullBody &b = bodies[i];
+	auto origin_of = [&](const BodyState &s) { return s.centre_of_mass - s.orientation.to_mat3() * b.centre_of_mass_hull; };
+	const Vec3 p0 = origin_of(b.previous), p1 = origin_of(b.state);
+	hull_origin = p0 + (p1 - p0) * alpha;
+	// Normalised lerp along the shorter arc; steps turn by a tiny angle, so it equals slerp.
+	const Quat &q0 = b.previous.orientation, &q1 = b.state.orientation;
+	const double s = q0.x * q1.x + q0.y * q1.y + q0.z * q1.z + q0.w * q1.w < 0.0 ? -alpha : alpha;
+	Quat q = q1;
+	q.x = q0.x * (1.0 - alpha) + q1.x * s;
+	q.y = q0.y * (1.0 - alpha) + q1.y * s;
+	q.z = q0.z * (1.0 - alpha) + q1.z * s;
+	q.w = q0.w * (1.0 - alpha) + q1.w * s;
+	const double len = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+	q.x /= len;
+	q.y /= len;
+	q.z /= len;
+	q.w /= len;
+	orientation = q;
 }
 
 ocean::PressurePatch hull_pressure_patch(const HullBody &b, double cell) {

@@ -35,10 +35,14 @@ uniform float normal_strength : hint_range(0.0, 1.0) = 1.0; // Global normal str
 
 group_uniforms cascade_data;
 uniform vec4 map_scales[MAX_CASCADES];               // Scales for displacement/normal maps. Packed: [uv scale, displacement scale, normal scale]
-uniform vec4 map_offsets[MAX_CASCADES];              // Floating-origin UV offset per cascade (xy), already wrapped to [0, 1).
+uniform vec4 map_offsets[MAX_CASCADES];              // UV offset per cascade (xy): floating origin (wrapped) + half a texel.
 global uniform uint num_cascades;
 global uniform sampler2DArray displacements;         // Each layer represents one wave cascade.
 global uniform sampler2DArray normals : hint_normal; // Each layer represents one wave cascade.
+
+// Waves keep their full height, the height ships float on, out to x m from the camera and are
+// gone at y, before the mesh gets too coarse for them (HorizonMesh.FINE_EXTENT).
+uniform vec2 displacement_fade = vec2(800.0, 1200.0);
 
 group_uniforms wake; // Ship wakes: mask drawn by assets/wake/wake_renderer.gd (R foam, G slick, B bubbles).
 uniform sampler2D wake_mask : hint_default_black, filter_linear, repeat_disable;
@@ -105,7 +109,7 @@ vec3 far_wave(vec2 xz) {
 
 void vertex() {
 	UV = VERTEX.xz;
-	float distance_factor = min(exp(-(length(VERTEX.xz - CAMERA_POSITION_WORLD.xz) - 150.0)*0.007), 1.0); // Displacement amonut falls off after 150m.
+	float distance_factor = 1.0 - smoothstep(displacement_fade.x, displacement_fade.y, length(VERTEX.xz - CAMERA_POSITION_WORLD.xz));
 
 	// Read displacements from displacement maps.
 	vec3 displacement = vec3(0);
@@ -113,7 +117,8 @@ void vertex() {
 		vec4 scales = map_scales[i];
 		displacement += texture(displacements, vec3(UV*scales.xy + map_offsets[i].xy, float(i))).xyz * scales.z;
 	}
-	// Swell flattens toward the shore and vanishes over land, so it doesn't poke through.
+	// Swell flattens toward the shore and vanishes over land, so it doesn't poke through. The
+	// physics sea does exactly the same (ShoreFade, native/src/ocean/wave_field.h).
 	vec3 shore = shore_at(UV);
 	displacement *= smoothstep(0.0, shore_wave_depth, shore.x);
 	VERTEX += displacement * distance_factor;

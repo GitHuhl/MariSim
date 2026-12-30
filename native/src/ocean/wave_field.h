@@ -9,6 +9,7 @@
 // pass rebased positions). Pure C++ (no Godot), deterministic.
 
 #include "fft.h"
+#include "obstacles.h"
 #include "spectrum.h"
 
 #include <vector>
@@ -74,6 +75,15 @@ private:
 	std::vector<double> disp_x, disp_y, disp_z;
 };
 
+// Waves flatten toward the shore: the whole displacement is scaled by
+// smoothstep(0, wave_depth, depth at the rest position), 0 on land, 1 off the raster. Part of
+// the sea surface's definition: water.gdshader's shore_at()/vertex() must do exactly the same.
+struct ShoreFade {
+	const ObstacleField *field = nullptr; // not owned; null: open sea
+	double wave_depth = 6.0; // m, = the shader's shore_wave_depth
+	double factor(double x, double z, double &dx, double &dz) const; // and its gradient
+};
+
 class WaveField {
 public:
 	struct Settings {
@@ -83,6 +93,10 @@ public:
 
 	void set_settings(const Settings &s) { settings = s; }
 	const Settings &get_settings() const { return settings; }
+
+	// Coastline and depths the waves flatten over; `field` must outlive its use here.
+	void set_shore(const ObstacleField *field) { shore.field = field; }
+	const ShoreFade &shore_fade() const { return shore; }
 
 	// Returns the cascade index, or -1 on invalid parameters. Cascades with
 	// displacement_scale == 0 are kept (so indices match the renderer) but contribute nothing
@@ -108,6 +122,7 @@ public:
 
 private:
 	Settings settings;
+	ShoreFade shore;
 	std::vector<CascadeField> cascades;
 };
 

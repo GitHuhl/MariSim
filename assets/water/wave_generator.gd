@@ -91,8 +91,7 @@ func _update(compute_list : int, cascade_index : int, parameters : Array[WaveCas
 ## Begins updating wave cascades based on the provided parameters. To balance stutter,
 ## the generator will schedule one cascade update per frame. All cascades from the
 ## previous invocation that have not been processed yet will be updated.
-## When advance_time is false, each cascade's `time` is set by the caller (physics clock).
-func update(delta : float, parameters : Array[WaveCascadeParameters], advance_time := true) -> void:
+func update(delta : float, parameters : Array[WaveCascadeParameters]) -> void:
 	assert(parameters.size() != 0)
 	if not context:
 		init_gpu(maxi(2, len(parameters))) # FIXME: This is needed because my RenderContext API sucks...
@@ -105,13 +104,27 @@ func update(delta : float, parameters : Array[WaveCascadeParameters], advance_ti
 	# Update each cascade's parameters that rely on time delta
 	for i in len(parameters):
 		var params := parameters[i]
-		if advance_time: params.time += delta
-		# Note: The constants are used to normalize parameters between 0 and 10.
-		params.foam_grow_rate = delta * params.foam_amount*7.5
-		params.foam_decay_rate = delta * maxf(0.5, 10.0 - params.foam_amount)*1.15
+		params.time += delta
+		_set_foam_rates(params, delta)
 
 	pass_parameters = parameters
 	pass_num_cascades_remaining = len(parameters)
+
+## Physics clock: updates cascades `due` in this frame, at the `time` the caller has set, so all
+## of them show the same moment. elapsed[k]: seconds since cascade due[k]'s last update (foam).
+func update_now(parameters : Array[WaveCascadeParameters], due : PackedInt32Array, elapsed : PackedFloat64Array) -> void:
+	pass_num_cascades_remaining = 0 # nothing left over for _process
+	if due.is_empty(): return
+	var compute_list := context.compute_list_begin()
+	for k in due.size():
+		_set_foam_rates(parameters[due[k]], elapsed[k])
+		_update(compute_list, due[k], parameters)
+	context.compute_list_end()
+
+func _set_foam_rates(params : WaveCascadeParameters, delta : float) -> void:
+	# Note: The constants are used to normalize parameters between 0 and 10.
+	params.foam_grow_rate = delta * params.foam_amount*7.5
+	params.foam_decay_rate = delta * maxf(0.5, 10.0 - params.foam_amount)*1.15
 
 func _notification(what):
 	if what == NOTIFICATION_PREDELETE:

@@ -82,6 +82,7 @@ GPU. It fails on any script, shader or engine error. In order:
 | The ocean viewer renders | `main.tscn` (project root) |
 | Buoys sit on the rendered water | `ocean_buoys.tscn` |
 | A ship floats and throws spray, 7700 km from the origin | `hull_float.tscn` |
+| The sea as drawn is the sea the ship feels, at every frame, near, far and over a beach | `surface_sync.tscn` |
 | The wake mask matches the recorded wake | `wake.tscn` |
 | The vessel checker accepts the demo ship and a bare model | `tools/vessel_tool.gd` |
 | Vessels spawn, and their hidden hulls stay hidden | `vessels.tscn` |
@@ -90,6 +91,7 @@ GPU. It fails on any script, shader or engine error. In order:
 | Quays reflect and beaches absorb, GPU against CPU | `obstacles_gpu.gd` |
 | Distant ship waves reflect off a quay | `far_waves.tscn` |
 | The autopilot leaves harbour and berths again, physics only | `slice_headless.gd` |
+| Taking over from the autopilot stops the tugs, and it can carry on afterwards | `handover_headless.gd` |
 | Bridge view, and walking, jumping and falling overboard | `ship_cameras.gd` |
 | The same harbour trip, rendered | `slice.tscn` |
 | Speed trial, weather changes and anti-aliasing modes | `open_ocean.tscn` |

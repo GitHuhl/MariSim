@@ -77,7 +77,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	sim.advance(delta)
-	water.set_wave_time(sim.get_time())
+	water.set_wave_time(sim.get_render_time())
 	ship.transform = sim.get_body_transform(ship_id)
 	spray.update(sim)
 	max_spray = maxi(max_spray, sim.get_spray_count())

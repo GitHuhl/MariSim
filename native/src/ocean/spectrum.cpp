@@ -8,6 +8,7 @@ namespace marisim::ocean {
 namespace {
 
 constexpr double PI = 3.141592653589793;
+constexpr int HASH_CENTRE = 512; // k = 0 in a 1024 map; must match spectrum_compute.glsl
 
 // Each function below mirrors the GLSL function of the same name in spectrum_compute.glsl.
 
@@ -105,9 +106,11 @@ Complex spectrum_amplitude(const SpectrumInputs &in, int ix, int iy, int map_siz
 	const double detail = double(in.detail);
 	const double d = ((0.5 / PI) * spread + hasselmann_directional_spread(in, w, double(in.peak_omega), theta) * (1.0 - spread)) * std::exp(-(1.0 - detail) * (1.0 - detail) * k * k);
 
-	// gaussian(hash(uvec2(id + seed))): ivec2 -> uvec2 wraps like two's complement.
+	// gaussian(hash(uvec2(id - map_size/2 + HASH_CENTRE + seed))): keyed by the wave vector, not
+	// the texel, so every map size has the same waves. ivec2 -> uvec2 wraps like two's complement.
+	const int hx = ix - map_size / 2 + HASH_CENTRE, hy = iy - map_size / 2 + HASH_CENTRE;
 	float u0, u1;
-	hash_uniform(uint32_t(int32_t(ix + in.seed_x)), uint32_t(int32_t(iy + in.seed_y)), u0, u1);
+	hash_uniform(uint32_t(int32_t(hx + in.seed_x)), uint32_t(int32_t(hy + in.seed_y)), u0, u1);
 	// The hash can return exactly 0 (2 in 2^32 per texel); the shader then produces inf. Keep
 	// physics finite instead: substitute the smallest nonzero value the hash can produce.
 	const double r = std::sqrt(-2.0 * std::log(u0 > 0.0f ? double(u0) : 1.0 / 2147483648.0));

@@ -34,15 +34,21 @@ Anything not listed is as imported. Record new changes here.
   `spectrum_compute` is refused by Godot 4.4 and later.
 - `fft_compute.glsl`: threads beyond the map size no longer return before a barrier. With maps under
   1024 this gave all zeros on lavapipe.
-- `clipmap_{high,low}.obj.import`: automatic mesh simplification is off. It would flatten distant waves.
+- `clipmap_high.obj.import`: automatic mesh simplification is off. It would flatten distant waves.
 - `project.godot`, `.import` and `.uid` files: Godot's own 4.3 to 4.6 migration, and the new name. The window's
   canvas expands with its shape instead of stretching, so round controls stay round.
 
 **Following the physics**
 
 - `wave_cascade_parameters.gd` gains `time_offset`. `water.gd` gains `set_wave_time()` and
-  `set_origin_offset()`. `wave_generator.gd`'s `update()` takes `advance_time`. `water.gdshader` and
-  `sea_spray_particle.gdshader` add `map_offsets` to their texture coordinates.
+  `set_origin_offset()`. `water.gdshader` and `sea_spray_particle.gdshader` add `map_offsets` to their
+  texture coordinates.
+- `water.gd` and `wave_generator.gd` (`update_now()`): with a physics clock, every layer that moves the
+  surface is updated every frame, together. Without one, updates are spread over frames as before.
+- `spectrum_compute.glsl`: the random numbers belong to the wave instead of the texel, so all map sizes
+  show the same waves. The 1024 map's waves are the same as before, moved by half a texel (4 cm).
+- `water.gd`: the low mesh quality is generated, and `clipmap_low.obj` is gone. Its 4 to 8 m spacing
+  drew the sea up to 0.2 m away from where ships float.
 - `wave_generator.gd`: the displacement texture can be read back, for the tests.
 
 **Additions to `water.gdshader`.** Each leaves the picture as it was while its input isn't set.
@@ -56,6 +62,8 @@ Anything not listed is as imported. Record new changes here.
 
 - `water.gdshader`: reflections take the light's colour and strength. Before, every light glinted like a
   white sun. The water now receives shadows.
+- `water.gdshader`: waves keep their full height to 800 m from the camera (`displacement_fade`) instead
+  of fading from 150 m.
 - `water.gd`: a mesh out to the horizon (`horizon_mesh.gd`, `horizon_extent`).
 - `main.tscn`: fog from 1.5 to 12 km, and a camera that sees 20 km.
 

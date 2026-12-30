@@ -29,6 +29,8 @@ layout(push_constant) restrict readonly uniform PushConstants {
 	uint cascade_index;
 };
 
+#define HASH_CENTRE (512) // k = 0 in a 1024 map; must match native/src/ocean/spectrum.cpp
+
 // --- HELPER FUNCTIONS ---
 // Source: https://www.shadertoy.com/view/Xt3cDn
 vec2 hash(in uvec2 x) {
@@ -111,7 +113,8 @@ vec2 get_spectrum_amplitude(in ivec2 id, in ivec2 map_size) {
 	float w_norm = dispersion[1] / k * dk.x*dk.y;
 	float s = TMA_spectrum(w, peak_frequency, alpha);
 	float d = mix(0.5/PI, hasselmann_directional_spread(w, peak_frequency, wind_speed, theta), 1.0 - spread) * exp(-(1.0-detail)*(1.0-detail) * k*k);
-	return gaussian(hash(uvec2(id + seed))) * sqrt(2.0 * s * d * w_norm);
+	// Keyed by the wave vector, not the texel: every map size has the same waves (the 1024 map's).
+	return gaussian(hash(uvec2(id - map_size/2 + HASH_CENTRE + seed))) * sqrt(2.0 * s * d * w_norm);
 }
 
 void main() {

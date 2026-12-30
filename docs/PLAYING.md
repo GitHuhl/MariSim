@@ -88,7 +88,7 @@ and the view. In shallow water it adds the depth under the keel.
 | --- | --- | --- |
 | Low | Nothing: no ambient occlusion or bounced light; a coarser sea mesh | Integrated and software GPUs |
 | Medium | Ambient occlusion, longer shadows and a slightly sharper picture | |
-| High | Medium plus bounced light, global illumination (SDFGI), a fine sea mesh and full resolution | Discrete GPUs |
+| High | Medium plus bounced light, global illumination (SDFGI), a fine sea mesh, finer ripples and foam, and full resolution | Discrete GPUs |
 
 Anti-aliasing can be Auto, Off, FXAA, SMAA, TAA, TAA + SMAA, or MSAA 2x/4x/8x. Auto uses MSAA 2x
 with Low and SMAA otherwise. MSAA hides the Medium and High lighting effects in this Godot
