@@ -1,6 +1,7 @@
 #include "sim_world.h"
 
 #include "physics/mesh_hull.h"
+#include "physics/propeller_shape.h"
 #include "wake_wave_sim.h"
 
 #include <godot_cpp/core/class_db.hpp>
@@ -91,6 +92,7 @@ void SimWorld::_bind_methods() {
 
 	ClassDB::bind_static_method("SimWorld", D_METHOD("make_ship_hull", "length", "beam", "depth"), &SimWorld::make_ship_hull);
 	ClassDB::bind_static_method("SimWorld", D_METHOD("make_box_hull", "length", "beam", "depth"), &SimWorld::make_box_hull);
+	ClassDB::bind_static_method("SimWorld", D_METHOD("measure_propeller", "triangles", "origin", "forward"), &SimWorld::measure_propeller);
 	ClassDB::bind_static_method("SimWorld", D_METHOD("hull_from_mesh", "triangles", "options"), &SimWorld::hull_from_mesh);
 	ClassDB::bind_static_method("SimWorld", D_METHOD("estimate_loading", "vertices", "indices", "draft", "gm_target"), &SimWorld::estimate_loading, DEFVAL(-1.0));
 	ClassDB::bind_static_method("SimWorld", D_METHOD("evaluate_loading", "vertices", "indices", "draft", "centre_of_gravity"), &SimWorld::evaluate_loading);
@@ -309,10 +311,14 @@ Dictionary SimWorld::get_body_state(int id) const {
 		d["depth"] = p.depth; // m under the ship (1e4: open sea)
 		d["squat"] = p.squat; // m, mean
 		d["bank_force"] = p.bank_force; // N, + toward starboard
-		if (p.shaft_offset > 0.0) {
-			d["rpm_port"] = p.rpm_port;
-			d["rpm_starboard"] = p.rpm_stbd;
+		PackedFloat64Array shafts; // rpm of each propeller
+		for (const ph::Shaft &s : p.shafts) {
+			shafts.push_back(s.rpm);
 		}
+		if (p.shafts.empty() && p.max_rpm > 0.0) {
+			shafts.push_back(p.rpm);
+		}
+		d["shaft_rpm"] = shafts;
 	}
 	Array thrusters;
 	for (const ph::Thruster &t : b.thrusters) {
@@ -429,6 +435,20 @@ Dictionary loading_to_dictionary(const ph::LoadingEstimate &e) {
 }
 
 } // namespace
+
+Dictionary SimWorld::measure_propeller(const PackedVector3Array &triangles, const Vector3 &origin, const Vector3 &forward) {
+	std::vector<ph::Vec3> tris;
+	tris.reserve(size_t(triangles.size()));
+	for (const Vector3 &v : triangles) {
+		tris.push_back({ v.x, v.y, v.z });
+	}
+	const ph::PropellerShape shape = ph::measure_propeller(tris, { origin.x, origin.y, origin.z }, { forward.x, forward.y, forward.z });
+	Dictionary d;
+	d["diameter"] = shape.diameter;
+	d["turn"] = shape.turn;
+	d["off_centre"] = shape.off_centre;
+	return d;
+}
 
 Dictionary SimWorld::hull_from_mesh(const PackedVector3Array &triangles, const Dictionary &options) {
 	std::vector<ph::Vec3> tris;
@@ -714,6 +734,7 @@ void SimWorld::enable_body_propulsion(int id, const Dictionary &s) {
 	if (s.has("rudder_area")) {
 		c.rudder_area = double(s["rudder_area"]) / (b.hull_length * draft);
 	}
+	ph::add_skeg(c, std::max(0.0, double(s.get("skeg", 0.0))));
 	// MMG coefficient overrides by name ([manoeuvring] in a vessel pack).
 	const Dictionary coeffs = s.get("coefficients", Dictionary());
 	struct Named {
@@ -738,12 +759,40 @@ void SimWorld::enable_body_propulsion(int id, const Dictionary &s) {
 		}
 		ERR_CONTINUE_MSG(!known, "SimWorld: unknown MMG coefficient '" + key + "'.");
 	}
-	world.enable_mmg(id, draft, double(s.get("max_rpm", 0.0)));
 	ph::Propulsion &p = b.propulsion;
+	// Placed propellers, port to starboard: { position (vessel frame), diameter (m) }.
+	const Array shafts = s.get("shafts", Array());
+	std::vector<double> diameters;
+	p.shafts.clear();
+	for (int64_t k = 0; k < shafts.size(); ++k) {
+		const Dictionary sd = shafts[k];
+		const Vector3 at = sd.get("position", Vector3());
+		ph::Shaft shaft;
+		shaft.position_hull = { at.x, at.y, at.z };
+		shaft.diameter = double(sd.get("diameter", 0.0));
+		p.shafts.push_back(shaft);
+		diameters.push_back(shaft.diameter > 0.0 ? shaft.diameter : c.prop_diameter * b.hull_length);
+	}
+	// Placed rudders: { position (vessel frame), area (m^2) }.
+	const Array rudders = s.get("rudders", Array());
+	p.rudders.clear();
+	for (int64_t k = 0; k < rudders.size(); ++k) {
+		const Dictionary rd = rudders[k];
+		const Vector3 at = rd.get("position", Vector3());
+		ph::Rudder rudder;
+		rudder.position_hull = { at.x, at.y, at.z };
+		rudder.area = std::max(1e-6, double(rd.get("area", 1.0)));
+		p.rudders.push_back(rudder);
+	}
+	double max_rpm = double(s.get("max_rpm", 0.0));
+	p.draft = draft;
+	if (max_rpm <= 0.0 && bool(s.get("match_rpm", false))) {
+		max_rpm = ph::matching_max_rpm(b, diameters);
+	}
+	world.enable_mmg(id, draft, max_rpm);
 	p.rpm_rate = double(s.get("rpm_rate", p.rpm_rate));
 	p.max_rudder = double(s.get("max_rudder_deg", p.max_rudder * 180.0 / M_PI)) * M_PI / 180.0;
 	p.rudder_rate = double(s.get("rudder_rate_deg", p.rudder_rate * 180.0 / M_PI)) * M_PI / 180.0;
-	p.shaft_offset = double(s.get("shaft_offset", 0.0));
 	if (bool(s.get("no_main_screw", false))) {
 		p.max_rpm = 0.0; // pods or thrusters only: the hull's forces, no main propeller
 	}
@@ -776,6 +825,11 @@ int SimWorld::add_body_thruster(int id, const Dictionary &s) {
 	const String type = s.get("type", "tunnel");
 	ERR_FAIL_COND_V_MSG(type != "tunnel" && type != "azimuth", -1, "SimWorld: thruster type must be \"tunnel\" or \"azimuth\".");
 	t.type = type == "azimuth" ? ph::Thruster::AZIMUTH : ph::Thruster::TUNNEL;
+	t.outboard = bool(s.get("outboard", false));
+	if (s.has("outboard_share")) { // no thrust given: this share of what her outboards need
+		t.max_thrust = double(s["outboard_share"]) * ph::outboard_thrust(world.body(id));
+	}
+	t.helm_angle = double(s.get("helm_angle_deg", t.helm_angle * 180.0 / M_PI)) * M_PI / 180.0;
 	const Vector3 pos = s.get("position", Vector3());
 	t.position_hull = { pos.x, pos.y, pos.z };
 	t.max_thrust = double(s.get("max_thrust", t.max_thrust));
@@ -815,7 +869,7 @@ Array SimWorld::get_body_units(int id) const {
 		d["at_bow"] = ph::unit_at_bow(b, u);
 		d["order"] = u.order;
 		if (u.type == ph::PropulsionUnit::ENGINE) {
-			const double rpm = u.index == 0 ? p.rpm : (u.index < 0 ? p.rpm_port : p.rpm_stbd);
+			const double rpm = p.shafts.empty() ? p.rpm : p.shafts[u.index].rpm;
 			d["type"] = "engine";
 			d["rpm"] = rpm;
 			d["actual"] = rpm / p.max_rpm;
@@ -823,7 +877,9 @@ Array SimWorld::get_body_units(int id) const {
 			d["type"] = u.type == ph::PropulsionUnit::POD ? "pod" : "tunnel";
 			d["actual"] = b.thrusters[u.index].level;
 			if (u.type == ph::PropulsionUnit::POD) {
-				d["turned"] = (ph::unit_at_bow(b, u) ? 1.0 : -1.0) * b.thrusters[u.index].angle / ph::POD_HELM_ANGLE;
+				d["turned"] = (ph::unit_at_bow(b, u) ? 1.0 : -1.0) * b.thrusters[u.index].angle / b.thrusters[u.index].helm_angle;
+				d["outboard"] = b.thrusters[u.index].outboard;
+				d["helm_deg"] = b.thrusters[u.index].helm_angle * 180.0 / M_PI;
 			}
 		}
 		out.push_back(d);

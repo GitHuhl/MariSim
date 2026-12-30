@@ -207,18 +207,33 @@ void World::harbour_forces(int index, const BodyKinematics &k, Vec3 &force, Vec3
 
 namespace {
 
-// Bow thrusters and pods give about 150 N of thrust per kW at full power.
+// Bow thrusters, pods and outboards give about 150 N of thrust per kW at full power.
 constexpr double THRUSTER_WATTS_PER_NEWTON = 6.5;
+
+// Sum over the propellers, each of its own diameter, of the power it takes at the revolutions
+// `rpm_of` gives for it (null: the one unplaced propeller) and the ship's speed `u`.
+template <typename F>
+double propeller_power(const HullBody &b, double u, F rpm_of) {
+	const Propulsion &p = b.propulsion;
+	if (!p.enabled) {
+		return 0.0;
+	}
+	if (p.shafts.empty()) {
+		return shaft_power(p.coefficients, u, rpm_of(nullptr), b.hull_length, b.hydro.water_density);
+	}
+	double power = 0.0;
+	MmgCoefficients own = p.coefficients;
+	for (const Shaft &s : p.shafts) {
+		own.prop_diameter = s.diameter > 0.0 ? s.diameter / b.hull_length : p.coefficients.prop_diameter;
+		power += shaft_power(own, u, rpm_of(&s), b.hull_length, b.hydro.water_density);
+	}
+	return power;
+}
 
 } // namespace
 
 double engine_power(const HullBody &b) {
-	double power = 0.0;
-	const Propulsion &p = b.propulsion;
-	if (p.enabled) {
-		auto shaft = [&](double rpm) { return shaft_power(p.coefficients, p.u, rpm, b.hull_length, b.hydro.water_density); };
-		power += p.shaft_offset > 0.0 ? shaft(p.rpm_port) + shaft(p.rpm_stbd) : shaft(p.rpm);
-	}
+	double power = propeller_power(b, b.propulsion.u, [&](const Shaft *s) { return s != nullptr ? s->rpm : b.propulsion.rpm; });
 	for (const Thruster &t : b.thrusters) {
 		power += THRUSTER_WATTS_PER_NEWTON * t.max_thrust * std::pow(std::abs(t.level), 1.5);
 	}
@@ -226,21 +241,100 @@ double engine_power(const HullBody &b) {
 }
 
 double full_engine_power(const HullBody &b) {
-	double power = 0.0;
-	const Propulsion &p = b.propulsion;
-	if (p.enabled) {
-		power += (p.shaft_offset > 0.0 ? 2.0 : 1.0) * shaft_power(p.coefficients, 0.0, p.max_rpm, b.hull_length, b.hydro.water_density);
-	}
+	double power = propeller_power(b, 0.0, [&](const Shaft *) { return b.propulsion.max_rpm; });
 	for (const Thruster &t : b.thrusters) {
 		power += THRUSTER_WATTS_PER_NEWTON * t.max_thrust;
 	}
 	return power;
 }
 
+// Froude scaling of KVLCC2's service rpm (1.78 rps at L = 320 m): n ~ 1 / sqrt(L).
+static double default_max_rpm(double length) {
+	return 1.1 * 1.78 * 60.0 * std::sqrt(320.0 / length);
+}
+
 Vec3 propeller_point_hull(const HullBody &b) {
 	const double mid = b.bow_point_hull.z + 0.5 * b.hull_length;
 	const double diameter = b.propulsion.coefficients.prop_diameter * b.hull_length;
 	return { b.bow_point_hull.x, b.bow_point_hull.y + 0.6 * diameter, mid - b.propulsion.coefficients.xP * b.hull_length };
+}
+
+double matching_max_rpm(const HullBody &b, const std::vector<double> &diameters) {
+	const double L = b.hull_length, rho = b.hydro.water_density;
+	MmgCoefficients one = b.propulsion.coefficients;
+	one.prop_diameter = MmgCoefficients().prop_diameter;
+	const double rpm_one = default_max_rpm(L);
+	const double drag = 0.5 * rho * L * b.propulsion.draft * one.R0;
+	// Her speed with the one propeller: where its thrust meets the hull's resistance.
+	double lo = 0.0, hi = 50.0;
+	for (int k = 0; k < 60; ++k) {
+		const double u = 0.5 * (lo + hi);
+		((1.0 - one.tP) * shaft_thrust(one, u, rpm_one, L, rho) > drag * u * u ? lo : hi) = u;
+	}
+	const double u = 0.5 * (lo + hi), wanted = shaft_thrust(one, u, rpm_one, L, rho);
+	lo = 0.0;
+	hi = 20000.0;
+	for (int k = 0; k < 60; ++k) {
+		const double rpm = 0.5 * (lo + hi);
+		double total = 0.0;
+		for (double d : diameters) {
+			MmgCoefficients own = one;
+			own.prop_diameter = d / L;
+			total += shaft_thrust(own, u, rpm, L, rho);
+		}
+		(total < wanted ? lo : hi) = rpm;
+	}
+	return 0.5 * (lo + hi);
+}
+
+std::vector<RudderFlow> rudder_flows(const HullBody &b) {
+	const Propulsion &p = b.propulsion;
+	std::vector<RudderFlow> out;
+	const double diameter = p.coefficients.prop_diameter * b.hull_length;
+	if (p.rudders.empty()) {
+		for (const Shaft &s : p.shafts) {
+			out.push_back({ 1.0 / double(p.shafts.size()), s.rpm, s.diameter > 0.0 ? s.diameter : diameter });
+		}
+		return out;
+	}
+	std::vector<Shaft> shafts = p.shafts;
+	if (shafts.empty() && p.max_rpm > 0.0) {
+		Shaft one;
+		one.position_hull = propeller_point_hull(b);
+		one.position_hull.z = b.bow_point_hull.z; // wherever it is, it's ahead of the rudders
+		one.rpm = p.rpm;
+		shafts.push_back(one);
+	}
+	double total = 0.0;
+	for (const Rudder &r : p.rudders) {
+		total += r.area;
+	}
+	for (const Rudder &r : p.rudders) {
+		RudderFlow flow;
+		flow.share = r.area / total;
+		double nearest = 1e9;
+		for (const Shaft &s : shafts) {
+			const double d = s.diameter > 0.0 ? s.diameter : diameter;
+			const double aside = std::abs(s.position_hull.x - r.position_hull.x);
+			if (s.position_hull.z < r.position_hull.z && aside < 0.5 * d && aside < nearest) {
+				nearest = aside;
+				flow.rpm = s.rpm;
+				flow.diameter = d;
+			}
+		}
+		out.push_back(flow);
+	}
+	return out;
+}
+
+double outboard_thrust(const HullBody &b) {
+	const double L = b.hull_length;
+	const double u = 0.4 * std::sqrt(b.hydro.gravity * L);
+	const double resistance = 0.5 * b.hydro.water_density * L * b.propulsion.draft * b.propulsion.coefficients.R0 * u * u;
+	Thruster t; // what's left of a drive's thrust at that speed
+	t.type = Thruster::AZIMUTH;
+	t.max_thrust = t.level = t.command = 1.0;
+	return resistance / length(thruster_force(t, 0.0, { 0, 0, -1 }, { 1, 0, 0 }, u));
 }
 
 void World::estimate_mmg(int i, double draft) {
@@ -259,8 +353,7 @@ void World::enable_mmg(int i, double draft, double max_rpm) {
 	Propulsion &p = b.propulsion;
 	p.enabled = true;
 	p.draft = draft;
-	// Froude scaling of KVLCC2's service rpm (1.78 rps at L = 320 m): n ~ 1 / sqrt(L).
-	p.max_rpm = max_rpm > 0.0 ? max_rpm : 1.1 * 1.78 * 60.0 * std::sqrt(320.0 / b.hull_length);
+	p.max_rpm = max_rpm > 0.0 ? max_rpm : default_max_rpm(b.hull_length);
 	p.rpm_rate = p.max_rpm / 15.0;
 	mmg_added_mass(p.coefficients, b.hull_length, draft, b.hydro.water_density, p.added_surge, p.added_sway, p.added_yaw);
 	b.inertia_hull.m[1][1] += p.added_yaw;
@@ -319,10 +412,13 @@ void World::step() {
 		Vec3 torque = b.last.torque + cross(r_ext, f_ext);
 		if (b.propulsion.enabled) {
 			Propulsion &p = b.propulsion;
-			if (p.shaft_offset > 0.0) {
-				p.rpm_port += std::clamp(p.rpm_port_target - p.rpm_port, -p.rpm_rate * dt, p.rpm_rate * dt);
-				p.rpm_stbd += std::clamp(p.rpm_stbd_target - p.rpm_stbd, -p.rpm_rate * dt, p.rpm_rate * dt);
-				p.rpm = 0.5 * (p.rpm_port + p.rpm_stbd); // hull and rudder see the mean slipstream
+			if (!p.shafts.empty()) {
+				double sum = 0.0;
+				for (Shaft &s : p.shafts) {
+					s.rpm += std::clamp(s.rpm_target - s.rpm, -p.rpm_rate * dt, p.rpm_rate * dt);
+					sum += s.rpm;
+				}
+				p.rpm = sum / double(p.shafts.size()); // the hull sees the mean slipstream
 			} else {
 				p.rpm += std::clamp(p.rpm_target - p.rpm, -p.rpm_rate * dt, p.rpm_rate * dt);
 			}
@@ -359,6 +455,7 @@ void World::step() {
 			in.r = -k.angular_velocity.y; // bow to starboard
 			in.rpm = p.rpm;
 			in.rudder = p.rudder;
+			in.rudders = rudder_flows(b);
 			in.length = b.hull_length;
 			in.draft = p.draft;
 			in.rho = b.hydro.water_density;
@@ -369,20 +466,25 @@ void World::step() {
 			const Vec3 f_mmg = fwd * p.last.X + stbd * p.last.Y;
 			force += f_mmg;
 			torque += cross(mid - k.centre_of_mass, f_mmg) + Vec3{ 0.0, -p.last.N, 0.0 };
-			if (p.shaft_offset > 0.0) {
-				// Twin screws: replace the mean propeller's thrust by each shaft's, at the shaft.
+			if (!p.shafts.empty()) {
+				// Replace the mean propeller's thrust by each shaft's, at the shaft.
 				const double tp = cs.tP;
 				force -= fwd * ((1.0 - tp) * p.last.thrust);
 				torque -= cross(mid - k.centre_of_mass, fwd * ((1.0 - tp) * p.last.thrust));
-				p.thrust_port = shaft_thrust(cs, in.u, p.rpm_port, b.hull_length, in.rho);
-				p.thrust_stbd = shaft_thrust(cs, in.u, p.rpm_stbd, b.hull_length, in.rho);
-				for (int side = -1; side <= 1; side += 2) {
-					const Vec3 f = fwd * ((1.0 - tp) * (side < 0 ? p.thrust_port : p.thrust_stbd));
-					const Vec3 at = mid + stbd * (side * p.shaft_offset);
+				double total = 0.0;
+				for (Shaft &s : p.shafts) {
+					MmgCoefficients own = cs;
+					if (s.diameter > 0.0) {
+						own.prop_diameter = s.diameter / b.hull_length;
+					}
+					s.thrust = shaft_thrust(own, in.u, s.rpm, b.hull_length, in.rho);
+					const Vec3 f = fwd * ((1.0 - tp) * s.thrust);
+					const Vec3 at = mid + stbd * (s.position_hull.x - b.bow_point_hull.x);
 					force += f;
 					torque += cross(at - k.centre_of_mass, f);
+					total += s.thrust;
 				}
-				p.last.thrust = p.thrust_port + p.thrust_stbd;
+				p.last.thrust = total;
 			}
 
 			// Squat: the hull is drawn down by the pressure drop under it (ICORELS mean

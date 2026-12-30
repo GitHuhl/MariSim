@@ -9,10 +9,10 @@ at only: the physics never reads it back.
 
 The amount is in proportion to the power the engines are making at that moment:
 
-- **Propellers:** revolutions times torque. Torque comes from the thrust curve of the
+- **Propellers:** revolutions times torque, added up over every shaft at its own diameter. Torque comes from the thrust curve of the
   [handling model](manoeuvring.md), through a typical propeller's ratio of the two (Wageningen B4, pitch
   ratio 0.8). Held still, half the revolutions take an eighth of the power.
-- **Thrusters and pods:** 6.5 W per newton at full thrust, falling with thrust to the power 1.5.
+- **Thrusters, pods and outboards:** 6.5 W per newton at full thrust, falling with thrust to the power 1.5.
 
 The built-in ship makes about 1700 kW held still at full revolutions. The exhaust gas follows from the
 power (about 7 kg per kWh, at 600 K), and gives the speed it leaves the pipe and how strongly it rises. A

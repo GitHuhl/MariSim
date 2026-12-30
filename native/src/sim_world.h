@@ -65,6 +65,9 @@ public:
 	// frame. options: stations, levels, scale, bow ("auto", "+x", "-x", "+z", "-z"), deck_y,
 	// keep_if_closed. Returns ok, error, vertices, indices, yaw, offset (vessel = rotate_y(yaw) *
 	// model * scale + offset), bow, bow_guessed, lofted, length, beam, depth, model_height.
+	// A modelled propeller: { diameter (m), turn (+1 clockwise seen from astern when going ahead,
+	// -1 the other way, 0 can't tell), off_centre (/ radius) }. `origin` and `forward`: its shaft.
+	static godot::Dictionary measure_propeller(const godot::PackedVector3Array &triangles, const godot::Vector3 &origin, const godot::Vector3 &forward);
 	static godot::Dictionary hull_from_mesh(const godot::PackedVector3Array &triangles, const godot::Dictionary &options);
 	// Loading for a hull in the vessel frame: mass from draft, centre of gravity for GM target
 	// (<= 0: 0.08 * beam), gyration radii. Returns draft, mass, displacement, centre_of_gravity,

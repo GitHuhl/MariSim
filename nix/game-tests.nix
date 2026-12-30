@@ -91,6 +91,9 @@ let
     native_smoke = script "native_smoke";
     vessel_smoke = script "vessel_smoke";
     vessel_orientation = script "vessel_orientation";
+    vessel_propellers = script "vessel_propellers";
+    vessel_outboards = script "vessel_outboards";
+    vessel_rudders = gpuScript "vessel_rudders";
     ship_cameras = script "ship_cameras";
     slice_headless = script "slice_headless";
     handover_headless = script "handover_headless";
@@ -112,6 +115,9 @@ let
       gd --headless -s res://tools/vessel_tool.gd -- check "$ship" >"$TMPDIR/report"
       grep "bow: *model +z axis" "$TMPDIR/report"
       grep "propulsion: *single screw" "$TMPDIR/report"
+      gd --headless -s res://tools/vessel_tool.gd -- init "$PWD/tests/data/blender_outboards.glb" "$TMPDIR/boat"
+      gd --headless -s res://tools/vessel_tool.gd -- check "$TMPDIR/boat" >"$TMPDIR/report"
+      grep "propulsion: *outboard1" "$TMPDIR/report" # her motors, and no propeller besides
     '';
     # A frame rate that isn't a multiple of the physics rate, on purpose.
     surface_sync = test "surface_sync"
