@@ -34,6 +34,14 @@ struct BodyState {
 	Vec3 angular_momentum; // world frame, about the centre of mass
 };
 
+// One propeller on its own shaft, with its own engine.
+struct Shaft {
+	Vec3 position_hull; // hull frame
+	double diameter = 0.0; // m; 0: the MMG coefficients'
+	double rpm = 0.0, rpm_target = 0.0;
+	double thrust = 0.0; // N, last step
+};
+
 // Propeller and rudder driven by the MMG manoeuvring model (step 9).
 struct Propulsion {
 	bool enabled = false;
@@ -45,11 +53,10 @@ struct Propulsion {
 	double rudder_rate = 2.32 * M_PI / 180.0; // rad/s (IMO steering gear: 35 to -30 deg in 28 s)
 	double rpm = 0.0, rpm_target = 0.0;
 	double rudder = 0.0, rudder_target = 0.0;
-	// Twin screws (shaft_offset > 0: shafts at +-offset m from the centreline, each with its own
-	// engine): thrust is applied at each shaft, so splitting them turns the ship.
-	double shaft_offset = 0.0;
-	double rpm_port = 0.0, rpm_stbd = 0.0, rpm_port_target = 0.0, rpm_stbd_target = 0.0;
-	double thrust_port = 0.0, thrust_stbd = 0.0; // N, last step
+	// Placed propellers, any number, port to starboard. Each pushes at its own distance from the
+	// centreline, so splitting them turns the ship; rpm is then their mean. Empty: one propeller on
+	// the centreline, turning at rpm.
+	std::vector<Shaft> shafts;
 	double added_surge = 0.0, added_sway = 0.0, added_yaw = 0.0; // kg, kg, kg m^2
 	// Added mass in heave and added inertia in pitch and roll (typical merchant-ship values at
 	// their natural periods: heave and pitch ~1x the ship's own, roll ~0.2x).
@@ -227,6 +234,9 @@ private:
 
 // Hull-frame point of the propeller (centreline, 0.48 L aft of midship, near the keel).
 Vec3 propeller_point_hull(const HullBody &b);
+// Full engine speed at which propellers of `diameters` (m) together drive the body as fast as the
+// single propeller estimated for a ship her size would.
+double matching_max_rpm(const HullBody &b, const std::vector<double> &diameters);
 
 // Ship-wave source for body `b` (plan step 5): the hull's immersion depth below the ambient
 // ocean surface (a plane fitted to it over the hull, so passing waves aren't re-radiated),

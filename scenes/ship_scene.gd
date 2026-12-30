@@ -29,6 +29,7 @@ var sky := SkySystem.new()
 var pack : VesselPack
 var ship_id := -1
 var ship : Node3D
+var moving_parts : MovingParts
 var ship_waves := ShipWaves.new()
 var wake := WakeRenderer.new()
 var far := FarWaveRenderer.new()
@@ -65,6 +66,7 @@ func apply_weather() -> void:
 ## After the ship is spawned (ship_id, ship, pack set): views, HUD, effects, settings.
 ## obstacles: the wave grid's coastline (null: open water).
 func _begin_ship(obstacles : WakeObstacles = null, vessel_paths := PackedStringArray(), vessel_names := PackedStringArray(), current_vessel := "") -> void:
+	moving_parts = MovingParts.new(pack, ship)
 	max_rudder_deg = pack.propulsion_settings().get("max_rudder_deg", 35.0)
 	add_child(hud)
 	hud.setup(sim.get_body_units(ship_id), max_rudder_deg, _has_autopilot())
@@ -152,6 +154,7 @@ func sync_visuals() -> void:
 	water.set_wave_time(t)
 	sky.update(t)
 	ship.transform = sim.get_body_transform(ship_id)
+	moving_parts.update(sim, ship_id)
 	wake.update()
 	far.update(sim)
 	spray.update(sim)

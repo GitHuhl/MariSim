@@ -76,6 +76,7 @@ GPU. It fails on any script, shader or engine error. In order:
 | --- | --- |
 | The C++ library loads | `native_smoke.gd` |
 | A ship from Blender loads with the right end forward (`gameTests` only) | `vessel_orientation.gd` |
+| Propellers in the model become engines and turn (`gameTests` only) | `vessel_propellers.gd` |
 | Setting up a ship from a bare model gives one that sails (`gameTests` only) | `tools/vessel_tool.gd` |
 | F5 reads a changed ship from disk again (`gameTests` only) | `vessel_reload.gd` |
 | The physics sea equals the rendered sea, texel by texel | `ocean_gpu_vs_cpu.gd` |

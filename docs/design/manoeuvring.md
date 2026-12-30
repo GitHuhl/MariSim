@@ -51,17 +51,22 @@ Estimated coefficients for KVLCC2's dimensions, against her measured ones: Nv �
 
 The demo coaster makes 12.7 knots at full ahead and has a tactical diameter of 2.0 to 2.4 lengths.
 
-## Thrusters and twin screws
+## Propellers and thrusters
 
 - **Tunnel thrusters** push sideways where they are mounted, and fade with speed: thrust ÷ (1 + u²),
   so half at 1 m/s and a fifth at 2 m/s.
 - **Azimuth drives** turn at a limited rate and lose a little thrust to inflow.
-- **Twin screws** each have their own shaft speed and push at their own shaft, so splitting them turns
-  the ship. The hull and rudder see the average slipstream.
+- **Several propellers**, any number, each have their own shaft speed and push at their own distance from
+  the centreline, so splitting them turns the ship. The hull and rudder see the average slipstream. Shaft
+  slope doesn't change the push.
+- **Propellers from the model** (`propeller_shape`): diameter from the vertex farthest from the shaft, and
+  direction from the slant of the surface (area-weighted product of the normal's parts along the shaft and
+  along the turn). Full rpm is solved so that together they match one estimated propeller's thrust at the
+  speed she reaches with it: four small ones gave 3.93 m/s against 3.92.
 - **Ships with only pods** use the same hull forces, without a main propeller.
 
 Tests turn the coaster from rest with a bow thruster, spin a twin-screw ship nearly on the spot, and
-steer with a stern pod.
+steer with a stern pod. `tests/vessel_propellers.gd` loads a Blender export with four propellers.
 
 ## Shallow water and banks
 

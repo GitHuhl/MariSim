@@ -69,13 +69,15 @@ ocean::TurbulencePatch hull_turbulence_patch(const HullBody &b, double cell, con
 	// thruster) stands in for it.
 	const Mat3 r = b.rotation();
 	const bool mmg = b.propulsion.enabled;
-	const Vec3 f = mmg ? r * Vec3{ 0.0, 0.0, -b.propulsion.last.thrust } : r * b.external_force_hull;
-	const double fh = std::hypot(f.x, f.z);
-	if (fh > 1.0 && !b.last.waterline.empty()) {
-		const double diameter = st.prop_diameter > 0.0 ? st.prop_diameter
-				: mmg ? b.propulsion.coefficients.prop_diameter * b.hull_length
-					  : 0.35 * b.hull_depth;
-		const Vec3 p = b.hull_origin() + r * (mmg ? propeller_point_hull(b) : b.external_point_hull);
+	const auto wash = [&](const Vec3 &f, const Vec3 &point_hull, double diameter) {
+		const double fh = std::hypot(f.x, f.z);
+		if (fh <= 1.0 || b.last.waterline.empty()) {
+			return;
+		}
+		if (st.prop_diameter > 0.0) {
+			diameter = st.prop_diameter;
+		}
+		const Vec3 p = b.hull_origin() + r * point_hull;
 		const double jx = -f.x / fh, jz = -f.z / fh; // the jet goes against the thrust
 		const double va = std::max(0.0, -(vel.x * jx + vel.z * jz)) * (1.0 - st.wake_fraction);
 		const double jet = propeller_jet_speed(fh, diameter, va, st.water_density);
@@ -84,6 +86,16 @@ ocean::TurbulencePatch hull_turbulence_patch(const HullBody &b, double cell, con
 		const double foam = st.prop_foam * std::min(2.0, jet / st.reference_speed) * std::exp(-submergence / diameter);
 		caps.push_back({ p.x, p.z, p.x + jx * 4.0 * diameter, p.z + jz * 4.0 * diameter, 0.6 * diameter, float(foam), float(1.5 * foam),
 				float(st.prop_relax), float(0.6 * jet * jx), float(0.6 * jet * jz) });
+	};
+	const double mmg_diameter = b.propulsion.coefficients.prop_diameter * b.hull_length;
+	if (!mmg) {
+		wash(r * b.external_force_hull, b.external_point_hull, 0.35 * b.hull_depth);
+	} else if (b.propulsion.shafts.empty()) {
+		wash(r * Vec3{ 0.0, 0.0, -b.propulsion.last.thrust }, propeller_point_hull(b), mmg_diameter);
+	} else {
+		for (const Shaft &s : b.propulsion.shafts) {
+			wash(r * Vec3{ 0.0, 0.0, -s.thrust }, s.position_hull, s.diameter > 0.0 ? s.diameter : mmg_diameter);
+		}
 	}
 
 	// Patch bounds: capsules and the footprint.

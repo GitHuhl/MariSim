@@ -14,7 +14,7 @@ struct HullBody;
 struct PropulsionUnit {
 	enum Type { ENGINE, POD, TUNNEL };
 	Type type = ENGINE;
-	// ENGINE: -1 port shaft, +1 starboard shaft, 0 the only one. POD, TUNNEL: index in
+	// ENGINE: index in Propulsion::shafts (0 when that's empty). POD, TUNNEL: index in
 	// HullBody::thrusters.
 	int index = 0;
 	// -1..1. ENGINE and POD: + ahead. TUNNEL: + pushes that end of the ship to starboard.

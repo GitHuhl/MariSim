@@ -4,6 +4,7 @@
 #include "physics/hydro.h"
 #include "physics/mesh_hull.h"
 #include "physics/mmg.h"
+#include "physics/propeller_shape.h"
 #include "physics/wake.h"
 #include "physics/shallow.h"
 #include "physics/world.h"
@@ -634,6 +635,46 @@ void test_estimate_loading() {
 			draft, s.mass / 1000, s.centre_of_gravity.y, s.gm, s.roll_period, r.hull.triangle_count());
 }
 
+// A small boat of five big quads, each split along the same diagonal going round her: a twisted
+// side then bulges on one hand and is hollow on the other, as in any model made of quads.
+std::vector<Vec3> quad_boat() {
+	const Vec3 bow[4] = { { -0.25, 1, -3 }, { -0.1, 0, -2.6 }, { 0.1, 0, -2.6 }, { 0.25, 1, -3 } };
+	const Vec3 stern[4] = { { -1.1, 1, 3 }, { -0.9, 0, 3 }, { 0.9, 0, 3 }, { 1.1, 1, 3 } };
+	std::vector<Vec3> out;
+	auto quad = [&](const Vec3 &a, const Vec3 &b, const Vec3 &c, const Vec3 &d) {
+		for (const Vec3 &p : { a, b, c, a, c, d }) {
+			out.push_back(p);
+		}
+	};
+	for (int i = 0; i < 3; ++i) {
+		quad(bow[i], bow[i + 1], stern[i + 1], stern[i]);
+	}
+	quad(bow[0], bow[1], bow[2], bow[3]);
+	quad(stern[0], stern[1], stern[2], stern[3]);
+	return out;
+}
+
+void test_small_boat_upright() {
+	const MeshHullResult r = hull_from_triangles(quad_boat(), MeshHullOptions());
+	check(r.ok && r.hull.closure_error() < 1e-9, "small boat of quads: closed hull");
+	HullMesh other = r.hull;
+	for (Vec3 &v : other.vertices) {
+		v.x = -v.x;
+	}
+	other.flip_winding();
+	const LoadingEstimate e = estimate_loading(r.hull, 0.55);
+	const double mirrored = evaluate_loading(other, 0.55, e.centre_of_gravity).gm;
+	check(std::abs(e.gm - mirrored) < 0.01, "small boat: same stability to either side (m)", e.gm, mirrored);
+	World w;
+	const int id = w.add_hull_body(r.hull, e.mass, e.centre_of_gravity, e.gyration, { 0, -0.55, 0 }, 0.0);
+	double most = 0.0;
+	for (int i = 0; i < 30 * 60; ++i) {
+		w.step();
+		most = std::max(most, std::abs(std::asin((w.body(id).rotation() * Vec3{ 1, 0, 0 }).y)) * 180.0 / M_PI);
+	}
+	check(most < 1.0, "small boat stays upright in still water (deg)", most, 1.0);
+}
+
 void test_hull_pressure_patch() {
 	// Box at draft T in flat water: immersion depth T over its footprint, 0 outside.
 	World w = box_world(2.0, T, 0.0, no_damping());
@@ -1262,6 +1303,92 @@ void test_added_mass_and_weather() {
 	check(std::abs(d.body(0).drift_force.x / f - 1.0) < 0.02, "beam-sea drift force (1/16) rho g Hs^2 R^2 L", d.body(0).drift_force.x, f);
 }
 
+std::vector<Shaft> twin(double offset) {
+	Shaft port, stbd;
+	port.position_hull = { -offset, 1.0, 25.0 };
+	stbd.position_hull = { offset, 1.0, 25.0 };
+	return { port, stbd };
+}
+
+// Any number of placed propellers, and what a modelled one says about itself.
+void test_propellers() {
+	auto run = [](std::vector<Shaft> shafts, bool match, int only = -1) {
+		World w;
+		const HullMesh hull = make_ship_hull(ShipHullShape());
+		w.add_hull_body(hull, RHO * displaced_volume_at_draft(hull, 3.5), { 0, 4.5, 1.0 }, { 15, 15.6, 4.56 }, { 0, -3.5, 0 }, 0.0);
+		w.estimate_mmg(0, 3.5);
+		HullBody &b = w.body(0);
+		b.propulsion.draft = 3.5;
+		std::vector<double> diameters;
+		for (const Shaft &s : shafts) {
+			diameters.push_back(s.diameter);
+		}
+		w.enable_mmg(0, 3.5, match ? matching_max_rpm(b, diameters) : 0.0);
+		b.propulsion.shafts = shafts;
+		list_units(b);
+		if (only < 0) {
+			order_ahead(b, 1.0);
+		} else {
+			order_unit(b, only, 1.0);
+		}
+		for (int i = 0; i < 120 * 400; ++i) {
+			w.step();
+		}
+		return w;
+	};
+	auto shaft = [](double x, double diameter) {
+		Shaft s;
+		s.position_hull = { x, 1.0, 25.0 };
+		s.diameter = diameter;
+		return s;
+	};
+	auto heading = [](const World &w) {
+		const Mat3 r = w.body(0).rotation();
+		return std::atan2(-r.m[0][2], r.m[2][2]) * 180.0 / M_PI;
+	};
+	const double one = run({}, false).body(0).propulsion.u;
+	const World four = run({ shaft(-4, 1.1), shaft(-1.5, 1.4), shaft(1.5, 1.4), shaft(4, 1.1) }, true);
+	std::printf("INFO speed: estimated single propeller %.2f m/s, four smaller ones at %.0f rpm %.2f m/s\n", one,
+			four.body(0).propulsion.max_rpm, four.body(0).propulsion.u);
+	check(four.body(0).orders.units.size() == 4, "propellers: four of them are four engines", double(four.body(0).orders.units.size()), 4);
+	check(std::abs(four.body(0).propulsion.u / one - 1.0) < 0.03, "propellers: four small ones drive her as fast as the estimated one",
+			four.body(0).propulsion.u, one);
+	check(std::abs(heading(four)) < 0.5, "propellers: all four ahead, she runs straight", heading(four), 0.0);
+	const World same = run({ shaft(0, 0) }, false);
+	check(std::abs(same.body(0).propulsion.u / one - 1.0) < 1e-6, "propellers: one placed on the centreline equals the unplaced one",
+			same.body(0).propulsion.u, one);
+	const World three = run({ shaft(-3, 1.4), shaft(0, 1.4), shaft(3, 1.4) }, true, 0);
+	check(unit_side(three.body(0), three.body(0).orders.units[0]) == -1 && unit_side(three.body(0), three.body(0).orders.units[1]) == 0 &&
+					unit_side(three.body(0), three.body(0).orders.units[2]) == 1,
+			"propellers: port, centre and starboard of three");
+	check(three.body(0).propulsion.shafts[1].rpm == 0.0 && heading(three) > 2.0, "propellers: the port one alone turns her to starboard",
+			heading(three), 2.0);
+
+	// Three flat blades around a shaft tilted 8 degrees, slanted 30 degrees either way.
+	const double tilt = 8.0 * M_PI / 180.0;
+	const Vec3 at{ 2.0, 1.0, 25.0 }, axis{ 0.0, std::sin(tilt), -std::cos(tilt) };
+	const Vec3 side{ 1.0, 0.0, 0.0 }, up = cross(axis, side);
+	auto blades = [&](double slant, double shift) {
+		std::vector<Vec3> tris;
+		for (int k = 0; k < 3; ++k) {
+			const double a = 2.0 * M_PI * k / 3.0;
+			const Vec3 r = side * std::cos(a) + up * std::sin(a), t = cross(axis, r);
+			const Vec3 chord = t * (0.3 * std::cos(slant)) + axis * (0.3 * std::sin(slant));
+			const Vec3 o = at + side * shift;
+			tris.insert(tris.end(), { o + r * 0.2 - chord, o + r * 1.2, o + r * 0.2 + chord });
+		}
+		return tris;
+	};
+	// Clockwise seen from astern moves a blade along +t: it screws forward when the leading edge
+	// is the forward one.
+	const PropellerShape right = measure_propeller(blades(0.5, 0.0), at, axis), left = measure_propeller(blades(-0.5, 0.0), at, axis);
+	check(right.turn == 1 && left.turn == -1, "propeller shape: the slant of the blades gives the way they turn", right.turn, 1);
+	check(std::abs(right.diameter - 2.4) < 1e-9, "propeller shape: diameter about a tilted shaft", right.diameter, 2.4);
+	check(right.off_centre < 1e-9 && measure_propeller(blades(0.5, 9.0), at, axis).off_centre > 0.5, "propeller shape: an origin away from the shaft shows");
+	check(measure_propeller(blades(0.0, 0.0), at, axis).turn == 0 && measure_propeller({}, at, axis).diameter == 0.0,
+			"propeller shape: no slant, no answer");
+}
+
 // Thrusters: bow tunnel thruster, twin screws, azimuth drive.
 void test_thrusters() {
 	auto make = []() {
@@ -1305,9 +1432,9 @@ void test_thrusters() {
 	{
 		World w = make();
 		Propulsion &p = w.body(0).propulsion;
-		p.shaft_offset = 2.5;
-		p.rpm_port_target = 0.7 * p.max_rpm;
-		p.rpm_stbd_target = -0.7 * p.max_rpm;
+		p.shafts = twin(2.5);
+		p.shafts[0].rpm_target = 0.7 * p.max_rpm;
+		p.shafts[1].rpm_target = -0.7 * p.max_rpm;
 		const Vec3 start = w.body(0).state.centre_of_mass;
 		for (int i = 0; i < 120 * 120; ++i) {
 			w.step();
@@ -1347,8 +1474,8 @@ void test_thrusters() {
 		t.position_hull = { 0.0, 2.0, bow_z + 6.0 };
 		t.command = -0.6;
 		w->body(0).thrusters.push_back(t);
-		w->body(0).propulsion.shaft_offset = 2.5;
-		w->body(0).propulsion.rpm_port_target = 50.0;
+		w->body(0).propulsion.shafts = twin(2.5);
+		w->body(0).propulsion.shafts[0].rpm_target = 50.0;
 		for (int i = 0; i < 1200; ++i) {
 			w->step();
 		}
@@ -1364,7 +1491,9 @@ void test_orders() {
 		w.add_hull_body(hull, RHO * displaced_volume_at_draft(hull, 3.5), { 0, 4.5, 1.0 }, { 15, 15.6, 4.56 }, { 0, -3.5, 0 }, 0.0);
 		w.estimate_mmg(0, 3.5);
 		w.enable_mmg(0, 3.5);
-		w.body(0).propulsion.shaft_offset = shaft_offset;
+		if (shaft_offset > 0.0) {
+			w.body(0).propulsion.shafts = twin(shaft_offset);
+		}
 		if (!engine) {
 			w.body(0).propulsion.max_rpm = 0.0;
 		}
@@ -1389,8 +1518,8 @@ void test_orders() {
 		nudge_turn(b, 0.25);
 		w.step();
 		const Propulsion &p = b.propulsion;
-		check(std::abs(p.rpm_port_target - 0.4 * p.max_rpm) < 1e-9 && std::abs(p.rpm_stbd_target - 0.6 * p.max_rpm) < 1e-9,
-				"orders: split engines stay split when both are stepped", p.rpm_port_target / p.max_rpm, 0.4);
+		check(std::abs(p.shafts[0].rpm_target - 0.4 * p.max_rpm) < 1e-9 && std::abs(p.shafts[1].rpm_target - 0.6 * p.max_rpm) < 1e-9,
+				"orders: split engines stay split when both are stepped", p.shafts[0].rpm_target / p.max_rpm, 0.4);
 		check(std::abs(p.rudder_target - 0.2 * p.max_rudder) < 1e-12, "orders: helm reaches the steering gear", p.rudder_target, 0.2 * p.max_rudder);
 		check(b.thrusters[0].command == 0.25 && b.thrusters[1].command == -0.25, "orders: a stern thruster turns her the same way as the bow one",
 				b.thrusters[1].command, -0.25);
@@ -1399,7 +1528,7 @@ void test_orders() {
 		check(b.orders.units.size() == 5 && b.orders.units[0].order == 0.4, "orders: relisting the units keeps their orders", b.orders.units[0].order, 0.4);
 		order_stop(b);
 		w.step();
-		check(p.rpm_port_target == 0.0 && p.rpm_stbd_target == 0.0 && p.rudder_target == 0.0 && b.thrusters[0].command == 0.0,
+		check(p.shafts[0].rpm_target == 0.0 && p.shafts[1].rpm_target == 0.0 && p.rudder_target == 0.0 && b.thrusters[0].command == 0.0,
 				"orders: stop all", p.rpm_target, 0.0);
 	}
 	{
@@ -1559,6 +1688,7 @@ int main() {
 	test_hull_from_mesh();
 	test_hull_pressure_patch();
 	test_estimate_loading();
+	test_small_boat_upright();
 	test_thrust_and_wake_in_world();
 	test_clear_ocean_cascades();
 	test_waves_determinism_and_translation();
@@ -1566,6 +1696,7 @@ int main() {
 	test_far_waves();
 	test_mmg_in_world();
 	test_restricted_water();
+	test_propellers();
 	test_thrusters();
 	test_orders();
 	test_added_mass_and_weather();
