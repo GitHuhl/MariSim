@@ -83,7 +83,7 @@ struct HullBody {
 	double wind_lateral_area = 0.0, wind_frontal_area = 0.0;
 	Vec3 wind_centre_hull;
 	Vec3 wind_force; // N, world, last step
-	Vec3 drift_force; // N, world, last step (mean wave drift)
+	Vec3 drift_force; // N, world, last step (waves thrown back, wave_drift.h)
 	TurbulenceSourceSettings turbulence;
 	// Ship-wave source low-pass: sigma = this x the hull's deepest immersion (see
 	// ocean::smooth_patch); 0 = the raw pressure patch.
@@ -193,7 +193,7 @@ public:
 	const ocean::ObstacleField *obstacles = nullptr;
 	// Weather the ships feel besides the waves: true wind (velocity the air moves with, world,
 	// m/s, 10 m up) and the sea's significant wave height (m) and travel direction (unit,
-	// horizontal) for the mean wave drift.
+	// horizontal) for the push of the waves they throw back (wave_drift.h).
 	Vec3 wind;
 	double wave_hs = 0.0;
 	Vec3 wave_direction{ 1.0, 0.0, 0.0 };

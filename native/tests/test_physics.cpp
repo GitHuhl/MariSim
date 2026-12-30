@@ -6,6 +6,7 @@
 #include "physics/mmg.h"
 #include "physics/wake.h"
 #include "physics/shallow.h"
+#include "physics/wave_drift.h"
 #include "physics/world.h"
 
 #include <algorithm>
@@ -1253,13 +1254,90 @@ void test_added_mass_and_weather() {
 	check(heel < -0.1, "wind abeam: she heels to leeward (starboard down: heel_deg < 0)", heel, -0.1);
 	check(yaw < -2.0, "superstructure aft: the bow comes up into the wind (to port)", yaw, -2.0);
 
-	// Mean wave drift: Hs 3 m, waves travelling toward +x (beam on).
+	// Waves thrown back, Hs 3 m, travelling toward +x (beam on), before the sea has a spectrum:
+	// one wave length of 60 m, five beams, which mostly passes under her.
 	World d = ship();
 	d.wave_hs = 3.0;
 	d.wave_direction = { 1.0, 0.0, 0.0 };
 	d.step();
-	const double f = RHO * G * 9.0 / 16.0 * 0.1 * d.body(0).hull_length;
-	check(std::abs(d.body(0).drift_force.x / f - 1.0) < 0.02, "beam-sea drift force (1/16) rho g Hs^2 R^2 L", d.body(0).drift_force.x, f);
+	const double full = RHO * G * 9.0 / 16.0 * d.body(0).hull_length; // all of it thrown back
+	const double part = d.body(0).drift_force.x / full;
+	check(part > 0.005 && part < 0.05, "60 m waves on the beam: little is thrown back", part, 0.05);
+	check(std::abs(d.body(0).drift_force.z) < 0.1 * d.body(0).drift_force.x, "beam on: pushed almost straight to leeward", d.body(0).drift_force.z, 0.1 * d.body(0).drift_force.x);
+}
+
+// The push of waves thrown back by the hull: strong for waves short against the hull, nothing
+// for waves that lift a small boat bodily.
+void test_wave_reflection() {
+	check(std::abs(wave_reflection(1.0 / 1.5, 1.0) - 0.8969) < 1e-3, "reflection by a wall, 1.5 k d = 1 (Bessel tables)", wave_reflection(1.0 / 1.5, 1.0), 0.8969);
+	check(std::abs(wave_reflection(2.0 / 1.5 - 1e-9, 1.0) - wave_reflection(2.0 / 1.5 + 1e-9, 1.0)) < 1e-6, "reflection: the two series meet");
+	check(wave_reflection(0.05, 0.4) < 1e-3 && wave_reflection(20.0, 0.4) > 0.999, "reflection: none of long waves, all of short ones");
+
+	// A 40 x 10 m box, 3 m deep, in 5 m waves: rho g Hs^2 / 16 per metre of side.
+	const HullMesh box = make_box_hull(L, B, D);
+	BodyKinematics k;
+	k.rotation = Mat3();
+	k.hull_origin = { 0, -T, 0 };
+	k.centre_of_mass = { 0, -T / 2, 0 };
+	HydroWorkspace ws;
+	HydroResult r;
+	compute_hydro_forces(box, k, FlatWater(0.0), no_damping(), 0.0, ws, r);
+	const std::vector<ocean::WaveBand> bands{ { 2.0 * M_PI / 5.0, 1.0 } };
+	WaveDriftInput in;
+	in.hs = 0.4;
+	in.direction = { 1, 0, 0 };
+	in.bands = &bands;
+	in.waterline = &r.waterline;
+	in.forward = { 0, 0, -1 };
+	in.length = L;
+	in.beam = B;
+	in.draft = T;
+	in.rho_g = RHO * G;
+	in.centre_of_mass = k.centre_of_mass;
+	Vec3 f, tau;
+	wave_drift_force(in, f, tau);
+	const double exact = RHO * G * 0.16 / 16.0 * L;
+	check(std::abs(f.x / exact - 1.0) < 0.01, "short waves on a box's side: rho g Hs^2 L / 16 (N)", f.x, exact);
+	check(std::abs(tau.y) < 1e-6 * exact, "square on: no turning moment", tau.y, 1e-6 * exact);
+	in.direction = { std::sqrt(0.5), 0, std::sqrt(0.5) };
+	wave_drift_force(in, f, tau);
+	check(std::abs(f.x / (0.5 * exact) - 1.0) < 0.01 && std::abs(f.z / (0.5 * exact * B / L) - 1.0) < 0.01, "at 45 degrees: half on the side, half on the end", f.x, 0.5 * exact);
+}
+
+// A 6 m open boat, engine off, in a 2 m sea goes round with the water and is not swept away.
+void test_small_boat_in_waves() {
+	ocean::CascadeParams sea;
+	sea.tile_length_x = sea.tile_length_y = 88.0;
+	sea.displacement_scale = 0.4;
+	sea.wind_speed = 10.0;
+	sea.wind_direction_deg = -90.0; // toward -z
+	sea.fetch_length_km = 150.0;
+	sea.seed_x = 1234;
+	sea.seed_y = -4321;
+	World w;
+	w.add_ocean_cascade(sea, 120.0);
+	w.wave_hs = 2.0;
+	w.wave_direction = { 0, 0, -1 };
+	ShipHullShape shape;
+	shape.length = 6.0;
+	shape.beam = 2.2;
+	shape.depth = 1.0;
+	const HullMesh hull = make_ship_hull(shape);
+	w.add_hull_body(hull, RHO * displaced_volume_at_draft(hull, 0.4), { 0, 0.42, 0 }, { 1.5, 1.56, 0.84 }, { 0, -0.4, 0 }, M_PI);
+	w.estimate_mmg(0, 0.4);
+	w.enable_mmg(0, 0.4);
+	w.body(0).far_waves = false;
+	double z = 0.0;
+	for (int i = 0; i < 120 * 180; ++i) {
+		w.step();
+		if (i == 120 * 60) {
+			z = w.body(0).state.centre_of_mass.z;
+		}
+	}
+	const double drift = (z - w.body(0).state.centre_of_mass.z) / 120.0;
+	const double up = (w.body(0).rotation() * Vec3{ 0, 1, 0 }).y;
+	std::printf("INFO 6 m boat, 2 m waves: carried along at %.2f m/s\n", drift);
+	check(std::abs(drift) < 1.0 && up > 0.5, "a small boat is not swept away by waves (m/s)", drift, 1.0);
 }
 
 // Thrusters: bow tunnel thruster, twin screws, azimuth drive.
@@ -1553,6 +1631,8 @@ int main() {
 	test_damping();
 	test_waves_at_depth();
 	test_wave_drift();
+	test_wave_reflection();
+	test_small_boat_in_waves();
 	test_advance_clock();
 	test_render_clock();
 	test_wake_trail();

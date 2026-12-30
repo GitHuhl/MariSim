@@ -83,5 +83,8 @@ Propeller and rudder don't change in shallow water, and ships don't affect each 
   wind. The coaster at rest in 15 m/s from the side drifts 57 m in two minutes with her bow 44° into
   the wind.
 - **Waves** push through the [pressure on the hull](hull-physics.md#waves-carrying-a-ship-along).
-  On top comes one steady push along their direction from significant wave height and the hull
-  length they meet. It is an order-of-magnitude figure.
+  On top comes the push of the waves her sides throw back, which that pressure leaves out
+  (`wave_drift.cpp`). It follows the ITTC's method for short waves: deep hulls throw back more, long
+  waves less, and each stretch of waterline facing the waves is pushed square to itself, so she can
+  be turned too. Waves much longer than twice the hull, measured along them, lift her and give no
+  such push. A 6 m boat with her engine off drifts at about 0.5 m/s in the default sea.

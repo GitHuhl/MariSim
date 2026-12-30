@@ -44,7 +44,7 @@ Cost: about 0.9 ms per step for a 610-triangle ship, including the sea.
 ### Waves carrying a ship along
 
 Damping takes energy from the waves, and the hull is pushed along by that energy divided by the wave
-speed. With the wind's and the average wave push off, waves from ahead or astern carry the stopped
+speed. With the wind and the [waves she throws back](manoeuvring.md#wind-and-wave-push) left out, waves from ahead or astern carry the stopped
 demo coaster at 0.9 kn when they are 1.5 m high, and at 1.4 to 2.7 kn at 3.3 m. No measurement of a
 real ship this size was found to check that against.
 
@@ -52,9 +52,9 @@ Under full power she makes 12.2 kn in calm water. Mean speed over the ground, wi
 
 | Weather | Into it | Across | Before it |
 | --- | --- | --- | --- |
-| Moderate breeze, waves 1.5 m | 10.8 kn | | 12.0 kn |
-| Near gale, 3.3 m | 6.3 kn | 11.4 kn | 12.4 kn |
-| Gale, 4.2 m | 3.0 kn | 9.6 kn | 11.9 kn |
+| Moderate breeze, waves 1.5 m | 10.9 kn | | 12.4 kn |
+| Near gale, 3.3 m | 6.7 kn | 11.0 kn | 12.5 kn |
+| Gale, 4.2 m | 4.2 kn | 9.9 kn | 12.6 kn |
 
 Each is 3 minutes on a held heading, after 3 minutes to settle.
 

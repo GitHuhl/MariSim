@@ -1,6 +1,7 @@
 #include "world.h"
 
 #include "shallow.h"
+#include "wave_drift.h"
 
 #include <algorithm>
 #include <cmath>
@@ -138,16 +139,22 @@ void World::weather_forces(HullBody &b, const BodyKinematics &k, Vec3 &force, Ve
 		force += b.wind_force;
 		torque += cross(at - k.centre_of_mass, b.wind_force);
 	}
-	// Mean wave drift: (1/16) rho g Hs^2 R^2 per metre of hull the waves meet, R^2 ~ 0.1
-	// (reflection for waves near the ship's length; order of magnitude), along the waves.
-	b.drift_force = {};
-	if (wave_hs > 0.0) {
-		const double c = std::abs(dot(wave_direction, fwd)), s = std::abs(dot(wave_direction, stbd));
-		const double exposed = b.hull_length * s + b.hull_beam * c;
-		const double f = b.hydro.water_density * b.hydro.gravity * wave_hs * wave_hs / 16.0 * 0.1 * exposed;
-		b.drift_force = Vec3{ wave_direction.x, 0.0, wave_direction.z } * f;
-		force += b.drift_force;
-	}
+	// Mean push of the waves her side throws back.
+	WaveDriftInput in;
+	in.hs = wave_hs;
+	in.direction = wave_direction;
+	in.bands = &waves.bands();
+	in.waterline = &b.last.waterline;
+	in.forward = fwd;
+	in.length = b.hull_length;
+	in.beam = b.hull_beam;
+	in.draft = b.propulsion.draft;
+	in.rho_g = b.hydro.water_density * b.hydro.gravity;
+	in.centre_of_mass = k.centre_of_mass;
+	Vec3 drift_torque;
+	wave_drift_force(in, b.drift_force, drift_torque);
+	force += b.drift_force;
+	torque += drift_torque;
 }
 
 void World::harbour_forces(int index, const BodyKinematics &k, Vec3 &force, Vec3 &torque) {
