@@ -11,6 +11,21 @@ each one. Transforms are then interpolated between the last two steps, to `get_r
 the callbacks, and after a bare `step()`, they are the current state, so the autopilot's decisions
 don't depend on the frame rate.
 
+### Time speed
+
+`SimWorld.run_frame(delta)` is what the game calls. It scales real time by `speed` (0 is paused) and
+calls `advance()`. Everything drawn follows the physics clock, so ships, sea, foam, spray and sky share
+the one speed. At any speed the steps are the same ones, 1/120 s long: 10x just takes ten times as
+many.
+
+`physics/pacer.h` decides how fast to go. At real time and slower it changes nothing. In fast-forward
+physics may take half of the real time, going by the measured cost of a step. When the speed asked for
+needs more, it is lowered smoothly, instead of fitting in as many steps as possible per frame, which
+would jerk. Simulated time is dropped then, never steps. Speed changes take about a second.
+`get_speed_reached()` is the speed achieved.
+
+At the 0.55 ms per step measured on a Radeon Renoir laptop, that allows about 7x with one ship.
+
 ## Floating
 
 - **Buoyancy.** Every hull triangle is cut at the waterline, using the sea height at its corners.

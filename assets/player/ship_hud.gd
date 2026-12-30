@@ -88,7 +88,8 @@ func handle_input(event : InputEvent) -> bool:
 
 ## s: pilot (String), units (SimWorld.get_body_units()), helm (order, -1..1), rudder_deg
 ## (actual, + starboard), speed (m/s through the water, + ahead), heading_deg (compass), aux
-## (anything else worth knowing; empty hides it), time (clock text, empty hides it), view,
+## (anything else worth knowing; empty hides it), time (clock text, empty hides it), "time speed"
+## (how fast time runs, empty hides it), view,
 ## graphics (Strings), controls (false while the player walks the deck).
 func show_state(s : Dictionary) -> void:
 	if not visible: return
@@ -96,7 +97,7 @@ func show_state(s : Dictionary) -> void:
 	var speed : float = s.get("speed", 0.0)
 	_labels.Speed.text = "%.1f kn%s" % [absf(speed) * 3600.0 / 1852.0, " astern" if speed < -0.05 else ""]
 	_labels.Heading.text = "%03d°" % posmod(roundi(s.get("heading_deg", 0.0)), 360)
-	for key in ["Time", "View"]:
+	for key in ["Time", "Time speed", "View"]:
 		_labels[key].text = s.get(key.to_lower(), "")
 		_labels[key].get_parent().visible = not _labels[key].text.is_empty()
 	_labels.aux.text = s.get("aux", "")
@@ -149,7 +150,7 @@ func _build_bar() -> void:
 	root.add_child(bar)
 	var row := _row(bar, 28)
 	_pilot = _button(row, "", pilot_pressed.emit)
-	for key in ["Speed", "Heading", "Time", "View"]:
+	for key in ["Speed", "Heading", "Time", "Time speed", "View"]:
 		var pair := _row(row, 8)
 		_label(pair, key, 15, QUIET)
 		_labels[key] = _label(pair, "", 24 if key in ["Speed", "Heading"] else 19, TEXT, true)

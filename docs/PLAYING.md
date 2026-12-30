@@ -66,7 +66,8 @@ blue bar is what the engine is doing. Linked levers move together; press "Levers
 them. Each tunnel thruster has a slider below, pushing its own end of the ship.
 
 **The bar along the top** shows who is steering, speed through the water, compass heading, the time
-and the view. In shallow water it adds the depth under the keel.
+and the view. In shallow water it adds the depth under the keel, and it shows the time speed when that
+isn't real time.
 
 ## Settings (F1)
 
@@ -89,7 +90,12 @@ and full size with High.
 **Weather:** seven sea states from calm to storm, or your own wind speed and direction, wave
 height, swell and visibility. The ship feels the new sea too.
 
-**Sky:** local time, time speed, date, year, latitude, longitude, air clarity, sea albedo and
+**Time:** paused, real time, 2x, 5x or 10x, to get a big ship up to speed or pass a quiet stretch. It
+is one speed for everything: ships, sea, wakes and sky. If your computer can't manage the speed
+smoothly, all of them run slower together, and the top bar shows both, such as "6.5x (of 10x)".
+The ship answers that much faster too, so go back to real time before anything that needs care.
+
+**Sky:** local time, date, year, latitude, longitude, air clarity, sea albedo and
 exposure. "Now" takes your computer's clock. The Sun, Moon and stars are where they really are for
 that time and place. You can switch back to a fixed panorama.
 

@@ -45,6 +45,8 @@ Anything not listed is as imported. Record new changes here.
   texture coordinates.
 - `water.gd` and `wave_generator.gd` (`update_now()`): with a physics clock, every layer that moves the
   surface is updated every frame, together. Without one, updates are spread over frames as before.
+- `water.gd`, `sea_spray.gdshader`, `sea_spray_particle.gdshader`: foam and the whitecap spray run on the
+  waves' clock (`sea_time`) instead of real time, so they pause and speed up with the sea.
 - `spectrum_compute.glsl`: the random numbers belong to the wave instead of the texel, so all map sizes
   show the same waves. The 1024 map's waves are the same as before, moved by half a texel (4 cm).
 - `water.gd`: the low mesh quality is generated, and `clipmap_low.obj` is gone. Its 4 to 8 m spacing

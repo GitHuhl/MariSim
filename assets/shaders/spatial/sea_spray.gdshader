@@ -8,6 +8,7 @@ render_mode cull_back, unshaded, shadows_disabled;
 global uniform vec4 water_color : source_color;
 global uniform vec4 foam_color : source_color;
 
+global uniform float sea_time; // the clock the waves run on (water.gd)
 uniform float max_alpha : hint_range(0, 1) = 0.666;
 uniform sampler2D albedo_texture : source_color, repeat_enable;
 uniform sampler2D dissolve_texture : source_color, repeat_enable;
@@ -30,5 +31,5 @@ void fragment() {
 	float distance_fade = 1.0 - exp(-length(VERTEX.xz)*0.04);
 	ALPHA = albedo_tex.a * max_alpha;
 	ALPHA *= distance_fade; // Fade
-	ALPHA *= max((alpha_fade + dissolve_factor)*0.5 - texture(dissolve_texture, UV + vec2(TIME*0.35)).x, 0.0); // Dissolve
+	ALPHA *= max((alpha_fade + dissolve_factor)*0.5 - texture(dissolve_texture, UV + vec2(sea_time*0.35)).x, 0.0); // Dissolve
 }

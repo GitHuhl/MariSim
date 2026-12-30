@@ -59,7 +59,6 @@ signal baked
 
 ## Settings: change them through the setters (the clock is rebased so time runs on smoothly).
 var enabled := true ## false: the scene's fixed panorama
-var time_speed := 1.0 ## sky-clock seconds per simulated second (0: frozen)
 var latitude := 50.0 ## degrees, + north
 var longitude := -20.0 ## degrees, + east
 var visibility := 40.0 ## km, air clarity (20..131.8)
@@ -151,7 +150,7 @@ func utc_offset() -> int:
 
 ## UT Julian day now.
 func jd() -> float:
-	return _base_jd + (_sim_time - _clock_base) * time_speed / 86400.0
+	return _base_jd + (_sim_time - _clock_base) / 86400.0
 
 ## Local (zone) date and time now: {year, month, day, hour, minute, second, ...} (Time's dict).
 func local_datetime() -> Dictionary:
@@ -175,7 +174,7 @@ func clock_text() -> String:
 	var z := utc_offset()
 	return "%02d:%02d UTC%s" % [int(t) % 24, int(fmod(t, 1.0) * 60.0), ("+%d" % z) if z > 0 else ("%d" % z if z < 0 else "")]
 
-## Set the local (zone) date and time; the clock runs on from there at time_speed.
+## Set the local (zone) date and time; the clock runs on from there with the simulation.
 func set_datetime(year : int, day_of_year : int, hours : float) -> void:
 	_base_jd = PragueSky.julian_day(year, 1, day_of_year + (hours - utc_offset()) / 24.0)
 	_clock_base = _sim_time
@@ -188,11 +187,6 @@ func set_day_of_year(day : int) -> void:
 
 func set_year(year : int) -> void:
 	set_datetime(year, current_day(), current_time())
-
-func set_time_speed(speed : float) -> void:
-	_base_jd = jd()
-	_clock_base = _sim_time
-	time_speed = speed
 
 ## Moving east or west keeps the local time (and date): the zone follows the longitude.
 func set_longitude(degrees : float) -> void:

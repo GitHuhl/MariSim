@@ -41,7 +41,8 @@ Cost: about 0.5 ms per physics step for the whole sea, shared by all ships, and 
 
 Each frame, every wave layer that moves the surface is computed for the frame's render time
 (`water.set_wave_time(sim.get_render_time())`), so water and ships always show the same moment. Layers
-that only add ripples keep to `updates_per_second` (50) to save graphics time.
+that only add ripples keep to `updates_per_second` (50) to save graphics time. Foam and the whitecap
+spray age by the time the waves moved, so they pause and speed up with them.
 
 ## Out to the horizon
 

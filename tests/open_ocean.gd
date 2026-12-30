@@ -16,6 +16,7 @@ func _ready() -> void:
 	scene.vessel = ProjectSettings.globalize_path("res://vessels/marisim.demo_coaster")
 	scene.ship_waves_enabled = false # the eWave grid can't keep up at 20x on lavapipe
 	scene.time_scale = 20.0
+	scene.limit_speed = false
 	add_child(scene)
 	scene.sim.set_body_controls(scene.ship_id, 1.0, 0.0)
 

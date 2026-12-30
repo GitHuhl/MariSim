@@ -366,6 +366,81 @@ void test_render_clock() {
 	check(slow.advance(10.0, 5) == 5 && slow.interpolation_alpha() < 1.0, "a long stall is dropped, not piled up", slow.interpolation_alpha(), 1.0);
 }
 
+// The speed control. A step costs `cost` s and drawing `draw` s; returns the frame times' and the
+// simulated times' behaviour once settled.
+struct Paced {
+	double speed, frame, uneven;
+};
+Paced run_paced(Pacer &p, double cost, double draw, int frames) {
+	const double dt = 1.0 / 120.0;
+	double frame = draw, left = 0.0, sim = 0.0, real = 0.0, lo = 1e300, hi = 0.0;
+	for (int i = 0; i < frames; ++i) {
+		const double run = p.frame(frame, dt);
+		const double per_second = run / frame;
+		left += run;
+		const int n = int(left / dt);
+		left -= n * dt;
+		p.ran(n, n * cost);
+		if (i >= frames / 2) {
+			sim += run;
+			real += frame;
+			lo = std::min(lo, per_second);
+			hi = std::max(hi, per_second);
+		}
+		frame = draw + n * cost;
+	}
+	return { sim / real, frame, hi - lo };
+}
+
+void test_speed_control() {
+	// Real time is exactly real time, and long frames are capped, whatever a step costs.
+	Pacer one;
+	bool exact = true;
+	for (int i = 0; i < 100; ++i) {
+		one.ran(2, 0.05);
+		exact = exact && one.frame(1.0 / 60.0, 1.0 / 120.0) == 1.0 / 60.0;
+	}
+	check(exact, "speed 1x: simulated time is real time exactly");
+	check(one.frame(5.0, 1.0 / 120.0) == Pacer::MAX_FRAME, "a 5 s stall is cut to 0.1 s");
+
+	Pacer fast;
+	fast.set_speed(10.0);
+	const double first = fast.frame(1.0 / 60.0, 1.0 / 120.0) * 60.0;
+	check(first > 1.0 && first < 2.0, "10x comes on gradually", first, 2.0);
+	Paced r = run_paced(fast, 1e-4, 1.0 / 60.0, 600);
+	check(std::abs(r.speed - 10.0) < 1e-9 && std::abs(fast.reached() - 10.0) < 0.01, "10x is reached when steps are cheap", r.speed, 10.0);
+
+	// Too expensive for 10x: an even, lower speed and no spiral, though 10x would need 1.2 s of
+	// physics per second.
+	Pacer held;
+	held.set_speed(10.0);
+	r = run_paced(held, 1e-3, 0.03, 1200);
+	check(r.speed > 3.5 && r.speed < 4.5, "too slow for 10x: runs at what it can afford (~4.2x)", r.speed, 4.2);
+	check(r.uneven < 0.01, "and evenly from frame to frame", r.uneven, 0.01);
+	check(r.frame < 0.065, "frames don't grow without limit (s)", r.frame, 0.065);
+	check(std::abs(held.reached() - r.speed) < 0.1, "and says so", held.reached(), r.speed);
+
+	held.set_speed(0.0);
+	check(held.frame(0.03, 1.0 / 120.0) == 0.0 && held.reached() == 0.0, "paused: no time passes");
+	held.set_speed(1.0);
+	check(held.frame(0.03, 1.0 / 120.0) == 0.03, "and real time at once afterwards");
+
+	// Fast-forward takes the same steps: the ship ends up exactly where bare steps put her.
+	World w = wave_world({ 0, 0, 0 }), same = wave_world({ 0, 0, 0 });
+	w.pace.limited = false;
+	w.pace.set_speed(10.0);
+	for (int i = 0; i < 20; ++i) {
+		w.run_frame(1.0 / 60.0);
+	}
+	while (same.step_count() < w.step_count()) {
+		same.step();
+	}
+	check(w.time() > 3.3 && same_state(w.body(0).state, same.body(0).state), "10x = the same steps, bit for bit", w.time(), 3.33);
+	const double before = w.render_time();
+	w.pace.set_speed(0.0);
+	check(w.run_frame(1.0 / 60.0) == 0 && w.render_time() == before, "paused: what is drawn stands still");
+}
+
 void test_wake_trail() {
 	WakeTrail w;
 	w.settings.start_width = 8.0;
@@ -1468,6 +1543,7 @@ int main() {
 	test_damping();
 	test_advance_clock();
 	test_render_clock();
+	test_speed_control();
 	test_wake_trail();
 	test_hull_from_mesh();
 	test_hull_pressure_patch();
