@@ -29,6 +29,9 @@ void World::set_fixed_dt(double new_dt) {
 }
 
 int World::add_ocean_cascade(const ocean::CascadeParams &params, double time_offset) {
+	ocean::WaveField::Settings s = waves.get_settings();
+	s.below_surface = true; // hulls feel the waves at depth
+	waves.set_settings(s);
 	const int index = waves.add_cascade(params);
 	if (index >= 0) {
 		time_offsets.push_back(time_offset);

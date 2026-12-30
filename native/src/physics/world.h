@@ -119,6 +119,9 @@ public:
 	double height(double x, double z, double cache[2]) const override {
 		return field.height_warm(x, z, cache[0], cache[1], iterations);
 	}
+	ocean::WaterMotion below(double x, double z, double depth, double, const double *cache) const override {
+		return field.below(x - cache[0], z - cache[1], depth); // the rest position height() found
+	}
 	const ocean::WaveField &field;
 	int iterations = 5;
 };
