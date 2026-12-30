@@ -91,6 +91,7 @@ let
     native_smoke = script "native_smoke";
     ship_cameras = script "ship_cameras";
     slice_headless = script "slice_headless";
+    handover_headless = script "handover_headless";
     vessel_check = test "vessel_check" ''
       gd --headless -s res://tools/vessel_tool.gd -- check \
         "$PWD/vessels/marisim.demo_coaster" "$PWD/tests/data/bare_coaster.glb"
@@ -105,6 +106,7 @@ let
   scenes = lib.genAttrs [
     "far_waves"
     "harbour"
+    "hud"
     "hull_float"
     "open_ocean"
     "ship_waves"
