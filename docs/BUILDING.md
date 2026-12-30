@@ -37,7 +37,7 @@ with the library you built, so run `scons` first and rebuild after changing C++.
 | `godot4 -e` | Open the Godot editor |
 | `godot4 --path . --import` | Import assets without opening the editor |
 | `marisim-smoke` | The smoke test |
-| `marisim-vessel list \| check \| init` | [Check and set up user vessels](VESSELS.md) |
+| `marisim-vessel list \| check \| init` | [Check and set up user vessels](VESSELS.md), using the current folder. `nix run .#vessel` is the packaged one. |
 
 The shell also has clangd, gdb and the Vulkan tools. It copies godot-cpp to `native/.godot-cpp`,
 because SCons writes generated files into it.
@@ -76,6 +76,8 @@ GPU. It fails on any script, shader or engine error. In order:
 | --- | --- |
 | The C++ library loads | `native_smoke.gd` |
 | A ship from Blender loads with the right end forward (`gameTests` only) | `vessel_orientation.gd` |
+| Setting up a ship from a bare model gives one that sails (`gameTests` only) | `tools/vessel_tool.gd` |
+| F5 reads a changed ship from disk again (`gameTests` only) | `vessel_reload.gd` |
 | The physics sea equals the rendered sea, texel by texel | `ocean_gpu_vs_cpu.gd` |
 | The ocean viewer renders | `main.tscn` (project root) |
 | Buoys sit on the rendered water | `ocean_buoys.tscn` |

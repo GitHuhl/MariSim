@@ -38,6 +38,7 @@ Vulkan. Everything else comes from Nix.
 ```sh
 nix run github:GitHuhl/MariSim             # the harbour
 nix run github:GitHuhl/MariSim -- ocean    # the open sea, with any ship you have added
+nix run github:GitHuhl/MariSim#vessel -- init ~/my_ship.glb    # add your own ship
 ```
 
 The first start builds the game, which takes a few minutes, and downloads 103 MB of sky data. If that

@@ -23,14 +23,19 @@
     {
       packages.${system} = {
         inherit (p) native smoke game;
+        vessel = p.vesselTool;
         default = p.game;
       };
-      # `nix run` starts the game, `nix run .#smoke` the smoke test, `nix run .#bench`
-      # the benchmarks.
+      # `nix run` starts the game, `nix run .#vessel` sets up and checks user vessels,
+      # `nix run .#smoke` is the smoke test, `nix run .#bench` the benchmarks.
       apps.${system} = {
         default = {
           type = "app";
           program = pkgs.lib.getExe p.game;
+        };
+        vessel = {
+          type = "app";
+          program = pkgs.lib.getExe p.vesselTool;
         };
         smoke = {
           type = "app";

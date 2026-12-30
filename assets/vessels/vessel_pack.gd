@@ -73,6 +73,7 @@ static func scan(dirs := search_paths()) -> Array[VesselPack]:
 		for sub in d.get_directories():
 			var pack := VesselPack.open(dir.path_join(sub))
 			if pack.load_pack(): by_id[pack.id] = pack
+			else: printerr("marisim: ship left out: %s\n  %s" % [pack.folder(), "\n  ".join(pack.errors)])
 	var out : Array[VesselPack] = []
 	for key in by_id: out.append(by_id[key])
 	return out
@@ -605,6 +606,15 @@ draft=%.2f            ; m at design load (or give mass= in kg instead)
 centre_of_gravity=Vector3(%.2f, %.2f, %.2f)   ; m; estimated for GM %.2f m
 gyration=Vector3(%.2f, %.2f, %.2f)            ; m about pitch, yaw, roll axes (0.25 L, 0.26 L, 0.38 B)
 ; gm=%.2f             ; target GM (m) used when centre_of_gravity is omitted
+
+[propulsion.main]     ; one propeller; its size and speed are estimated from the ship's length
+type="propeller"
+; diameter=2.4        ; m
+; max_rpm=200
+
+[rudder.main]
+max_angle=35          ; degrees
+; area=6.0            ; m^2
 
 [wake]
 ; start_width=%.1f    ; m

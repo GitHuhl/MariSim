@@ -100,6 +100,17 @@ let
     wake_waves_gpu = gpuScript "wake_waves_gpu";
     obstacles_gpu = gpuScript "obstacles_gpu";
     restart = gpuScript "restart";
+    vessel_reload = test "vessel_reload" ''
+      gd --fixed-fps 30 --resolution 640x360 -s res://tests/vessel_reload.gd
+      sed -i '/^ERROR: open_ocean: My Ship/d' "$log" # it breaks the ship's file on purpose
+    '';
+    vessel_init = test "vessel_init" ''
+      ship="$TMPDIR/ship"
+      gd --headless -s res://tools/vessel_tool.gd -- init "$PWD/tests/data/blender_ship.glb" "$ship"
+      gd --headless -s res://tools/vessel_tool.gd -- check "$ship" >"$TMPDIR/report"
+      grep "bow: *model +z axis" "$TMPDIR/report"
+      grep "propulsion: *single screw" "$TMPDIR/report"
+    '';
   };
 
   # Not here: the sky scene, which needs the 103 MB sky dataset (marisim-smoke runs it).
