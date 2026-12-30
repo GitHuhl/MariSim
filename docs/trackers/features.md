@@ -49,8 +49,8 @@ environments/<id>/   environment.toml, map.geojson (harbours only), thumbnail.pn
 | Reload a changed ship while the game runs | Working | F5 in the open ocean reads her files again | In the harbour |
 | Physics hull from any model | Working | Wrapped around the model, or supplied by the maker | Catamarans need a supplied hull |
 | Propellers from the model | Working | Objects named `prop1`, `prop2` and so on become engines and turn | |
-| Outboards from the model | Planned | None | `outboard1` and so on, steering by turning the motor |
-| Rudders from the model | Planned | None | `rudder1` and so on, drawn turning; a rudder that works without an engine |
+| Outboards from the model | Working | `outboard1` and so on steer by turning the motor | |
+| Rudders from the model | Working | `rudder1` and so on turn, and steer with or without an engine | |
 | Azimuth pods and Voith Schneider drives from the model | Planned | Pods in a text file | Not being worked on yet |
 | Pods, thrusters, rudder | Working | Set in a text file | |
 | Bridge view, start point and walking surface from the model | Working | Named objects in the model | |

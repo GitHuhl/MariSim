@@ -47,6 +47,8 @@ var errors : PackedStringArray = []
 
 var _windage := {}
 var _model_props := []
+var _model_outboards := []
+var _model_rudders := []
 var _gltf_state : GLTFState
 var _visual_template : Node3D
 
@@ -98,7 +100,18 @@ static func is_walk_node(node_name : String) -> bool:
 
 ## prop1, prop2 and so on: a propeller, turned about its origin. Its number, or 0.
 static func propeller_number(node_name : String) -> int:
-	var digits := node_name.to_lower().trim_prefix("prop")
+	return _numbered(node_name, "prop")
+
+## outboard1, outboard2 and so on: a motor that steers by turning about its origin.
+static func outboard_number(node_name : String) -> int:
+	return _numbered(node_name, "outboard")
+
+## rudder1, rudder2 and so on: turned by the helm about its origin.
+static func rudder_number(node_name : String) -> int:
+	return _numbered(node_name, "rudder")
+
+static func _numbered(node_name : String, kind : String) -> int:
+	var digits := node_name.to_lower().trim_prefix(kind)
 	return int(digits) if digits != node_name.to_lower() and digits.is_valid_int() and int(digits) > 0 else 0
 
 ## Never rendered: physics hull and walk collision meshes.
@@ -200,14 +213,14 @@ static func _draw_both_sides(model : Node) -> void:
 				(material as BaseMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
 
 ## Triangles in the model frame of the physics hull nodes ("physics"), the walk collision nodes
-## ("walk"), the propellers ("propeller": of `within` only, if given) or the other rendered
+## ("walk"), everything `within` a propeller, outboard or rudder ("propeller") or the other rendered
 ## meshes ("visual").
 func _collect_triangles(kind : String, within : Node = null) -> PackedVector3Array:
 	var out := PackedVector3Array()
 	var stack : Array[Node] = [within if within != null else _visual_template]
 	while not stack.is_empty():
 		var node : Node = stack.pop_back()
-		if kind != "propeller" and propeller_number(node.name) > 0: continue
+		if kind != "propeller" and (propeller_number(node.name) > 0 or outboard_number(node.name) > 0 or rudder_number(node.name) > 0): continue
 		stack.append_array(node.get_children())
 		var mi := node as MeshInstance3D
 		if mi == null or mi.mesh == null: continue
@@ -350,7 +363,7 @@ func spawn(sim : SimWorld, position : PackedFloat64Array, yaw : float) -> int:
 	if body >= 0:
 		var w := windage()
 		sim.set_body_windage(body, w.lateral, w.frontal, w.centre)
-	if body >= 0 and has_propulsion():
+	if body >= 0 and (has_propulsion() or has_rudder()):
 		sim.enable_body_propulsion(body, propulsion_settings())
 		for t in thruster_settings():
 			sim.add_body_thruster(body, t)
@@ -369,6 +382,8 @@ func model_propellers() -> Array:
 
 func _find_propellers() -> void:
 	_model_props.clear()
+	_find_outboards()
+	_find_rudders()
 	for node in _visual_template.find_children("*", "Node3D", true, false):
 		if propeller_number(node.name) == 0: continue
 		var xf := model_to_vessel * _model_transform(node)
@@ -382,7 +397,11 @@ func _find_propellers() -> void:
 		var tris := _collect_triangles("propeller", node)
 		for i in tris.size(): tris[i] = model_to_vessel * tris[i]
 		var shape := SimWorld.measure_propeller(tris, xf.origin, axis)
-		var p := { "node": String(node.name), "position": xf.origin, "axis": axis, "diameter": shape.diameter, "turn": shape.turn, "shaft": -1 }
+		var p := { "node": String(node.name), "position": xf.origin, "axis": axis, "diameter": shape.diameter, "turn": shape.turn, "shaft": -1, "outboard": -1 }
+		for k in _model_outboards.size():
+			if _model_outboards[k].source.is_ancestor_of(node):
+				p.outboard = k
+				_model_outboards[k].position.y = p.position.y # where it pushes
 		if absf(p.position.x) < 0.01: p.position.x = 0.0 # on the centreline
 		if p.turn == 0: p.turn = -1 if p.position.x < 0.0 else 1 # twin screws turn outward
 		if shape.off_centre > 0.25:
@@ -392,7 +411,7 @@ func _find_propellers() -> void:
 		_model_props.append(p)
 	_model_props.sort_custom(func(a, b): return propeller_number(a.node) < propeller_number(b.node))
 	if _uses_model_propellers():
-		var order := range(_model_props.size())
+		var order := range(_model_props.size()).filter(func(i): return _model_props[i].outboard < 0)
 		order.sort_custom(func(a, b):
 			var dx : float = _model_props[a].position.x - _model_props[b].position.x
 			return dx < 0.0 if not is_zero_approx(dx) else a < b)
@@ -400,8 +419,45 @@ func _find_propellers() -> void:
 
 ## The model's propellers get engines, unless the ship is driven by pods.
 func _uses_model_propellers() -> bool:
-	return not _model_props.is_empty() and (not _propellers().is_empty() or \
-			not thruster_settings().any(func(t): return t.type == "azimuth"))
+	return _model_props.any(func(p): return p.outboard < 0) and (not _propellers().is_empty() or \
+			_sections(["azimuth"] if not _model_outboards.is_empty() else ["azimuth", "outboard"]).is_empty())
+
+## The model's outboard1, outboard2 and so on, port to starboard: { node (its name), source (in the
+## template), position (its origin, at the height it pushes), axis (what it swings about, upward) }.
+## Vessel frame. They are the last of the ship's thrusters, in this order.
+func model_outboards() -> Array:
+	return _model_outboards
+
+func _find_outboards() -> void:
+	_model_outboards.clear()
+	for node in _visual_template.find_children("*", "Node3D", true, false):
+		if outboard_number(node.name) == 0: continue
+		var xf := model_to_vessel * _model_transform(node)
+		var at := xf.origin
+		if absf(at.x) < 0.01: at.x = 0.0 # on the centreline
+		var tris := _collect_triangles("propeller", node)
+		if not tris.is_empty(): # without a propeller of its own: near the foot of the leg
+			var low := INF
+			for v in tris: low = minf(low, (model_to_vessel * v).y)
+			at.y = lerpf(low, at.y, 0.2)
+		_model_outboards.append({ "node": String(node.name), "source": node, "position": at, "axis": _upright(xf), "area": _side_area(tris, xf.origin.y) })
+	_model_outboards.sort_custom(func(a, b):
+		if not is_equal_approx(a.position.x, b.position.x): return a.position.x < b.position.x
+		return outboard_number(a.node) < outboard_number(b.node))
+
+## Steered by outboards alone: no propeller of the ship's own and no rudder described.
+func _steers_by_outboards() -> bool:
+	return thruster_settings().any(func(t): return t.has("outboard")) and _propellers().is_empty() \
+			and not _uses_model_propellers() and _first_section("rudder") == "" and _model_rudders.is_empty()
+
+## [propulsion.*] sections of the given types.
+func _sections(types : Array) -> PackedStringArray:
+	var out : PackedStringArray = []
+	for section in dynamics_cfg.get_sections():
+		if (section == "propulsion" or section.begins_with("propulsion.")) and \
+				String(dynamics_cfg.get_value(section, "type", "propeller")) in types:
+			out.append(section)
+	return out
 
 ## Every placed propeller, port to starboard: { position (vessel frame), diameter (m, only if
 ## measured) }. From the model if it has any, else the positions of the [propulsion.*] sections.
@@ -410,6 +466,7 @@ func shafts() -> Array:
 	var out := []
 	if _uses_model_propellers():
 		for p in _model_props:
+			if p.outboard >= 0: continue
 			var s := { "position": p.position }
 			if p.diameter > 0.0: s.diameter = p.diameter
 			out.append(s)
@@ -420,14 +477,48 @@ func shafts() -> Array:
 	if out.size() > 1: out.sort_custom(func(a, b): return a.position.x < b.position.x)
 	return out
 
+## True when the helm turns a rudder: she has one of her own, or an engine and so an estimated one.
+func has_rudder() -> bool:
+	return not _model_rudders.is_empty() or _first_section("rudder") != "" or not shafts().is_empty() or not _propellers().is_empty()
+
+## The model's rudder1, rudder2 and so on, by number: { node (its name), position (its origin), axis
+## (its stock, upward), area (m^2, one side) }. Vessel frame.
+func model_rudders() -> Array:
+	return _model_rudders
+
+func _find_rudders() -> void:
+	_model_rudders.clear()
+	for node in _visual_template.find_children("*", "Node3D", true, false):
+		if rudder_number(node.name) == 0: continue
+		var xf := model_to_vessel * _model_transform(node)
+		var tris := _collect_triangles("propeller", node)
+		var at := xf.origin
+		if absf(at.x) < 0.01: at.x = 0.0 # on the centreline
+		_model_rudders.append({ "node": String(node.name), "position": at, "axis": _upright(xf), "area": _side_area(tris) })
+	_model_rudders.sort_custom(func(a, b): return rudder_number(a.node) < rudder_number(b.node))
+
+# Area seen from the side (m^2) of model-frame triangles, below `top` (vessel frame): half of what
+# both faces show.
+func _side_area(tris : PackedVector3Array, top := INF) -> float:
+	var area := 0.0
+	for i in range(0, tris.size() - 2, 3):
+		var a := model_to_vessel * tris[i]
+		var b := model_to_vessel * tris[i + 1]
+		var c := model_to_vessel * tris[i + 2]
+		if (a.y + b.y + c.y) / 3.0 < top: area += 0.25 * absf((b - a).cross(c - a).x)
+	return area
+
+# The object's own axis nearest upright, pointing up.
+static func _upright(xf : Transform3D) -> Vector3:
+	var axis := Vector3.ZERO
+	for k in 3:
+		var a : Vector3 = xf.basis[k].normalized()
+		if absf(a.y) > absf(axis.y): axis = a
+	return axis if axis.y > 0.0 else -axis
+
 ## [propulsion.*] sections of type "propeller" (the default).
 func _propellers() -> PackedStringArray:
-	var out : PackedStringArray = []
-	for section in dynamics_cfg.get_sections():
-		if (section == "propulsion" or section.begins_with("propulsion.")) and \
-				String(dynamics_cfg.get_value(section, "type", "propeller")) == "propeller":
-			out.append(section)
-	return out
+	return _sections(["propeller"])
 
 ## Windage above the design waterline, measured from the rendered model: lateral and frontal
 ## projected areas (m^2, 0.5 m grid) and the centre of the lateral area (vessel frame).
@@ -472,20 +563,35 @@ static func _rasterise(a : Vector2, b : Vector2, c : Vector2, cell : float, floo
 
 ## SimWorld.add_body_thruster() settings for each [propulsion.*] of type "tunnel" (bow/stern
 ## thruster) or "azimuth" (pod, Z-drive): position (vessel frame), max_thrust in kN, rate,
-## turn_rate (deg/s).
+## turn_rate (deg/s). Outboard motors are azimuths that full helm turns less far (max_angle), from
+## the model or, if it has none, from sections of type "outboard".
 func thruster_settings() -> Array:
 	var out := []
-	for section in dynamics_cfg.get_sections():
-		if not (section == "propulsion" or section.begins_with("propulsion.")): continue
-		var type := String(dynamics_cfg.get_value(section, "type", "propeller"))
-		if type != "tunnel" and type != "azimuth": continue
-		var t := { "type": type, "name": section.trim_prefix("propulsion.") }
+	for section in _sections(["tunnel", "azimuth"]):
+		var t := { "type": String(dynamics_cfg.get_value(section, "type")), "name": section.trim_prefix("propulsion.") }
 		t.position = dynamics_cfg.get_value(section, "position", Vector3.ZERO)
 		t.max_thrust = float(dynamics_cfg.get_value(section, "max_thrust", 30.0)) * 1000.0
-		if dynamics_cfg.has_section_key(section, "rate"): t.rate = float(dynamics_cfg.get_value(section, "rate"))
-		if dynamics_cfg.has_section_key(section, "turn_rate"): t.turn_rate_deg = float(dynamics_cfg.get_value(section, "turn_rate"))
+		_add_rates(t, section)
+		out.append(t)
+	var sections := _sections(["outboard"])
+	var count := _model_outboards.size() if not _model_outboards.is_empty() else sections.size()
+	for i in count:
+		# The model says where they are; then the first section's settings count for all of them.
+		var section := "" if sections.is_empty() else sections[0 if not _model_outboards.is_empty() else i]
+		var t := { "type": "azimuth", "name": "outboard%d" % (i + 1), "outboard": true, "helm_angle_deg": 30.0, "turn_rate_deg": 20.0, "rate": 0.5 }
+		t.position = _model_outboards[i].position if not _model_outboards.is_empty() else dynamics_cfg.get_value(section, "position", Vector3.ZERO)
+		if section != "":
+			t.helm_angle_deg = clampf(float(dynamics_cfg.get_value(section, "max_angle", 30.0)), 1.0, 90.0)
+			_add_rates(t, section)
+		if section != "" and dynamics_cfg.has_section_key(section, "max_thrust"):
+			t.max_thrust = float(dynamics_cfg.get_value(section, "max_thrust")) * 1000.0
+		else: t.outboard_share = 1.0 / count
 		out.append(t)
 	return out
+
+func _add_rates(t : Dictionary, section : String) -> void:
+	if dynamics_cfg.has_section_key(section, "rate"): t.rate = float(dynamics_cfg.get_value(section, "rate"))
+	if dynamics_cfg.has_section_key(section, "turn_rate"): t.turn_rate_deg = float(dynamics_cfg.get_value(section, "turn_rate"))
 
 ## SimWorld.enable_body_propulsion() settings from [propulsion.*], [rudder.*], [manoeuvring].
 func propulsion_settings() -> Dictionary:
@@ -506,11 +612,24 @@ func propulsion_settings() -> Dictionary:
 			for p in placed: p.erase("diameter") # the file's counts for all of them
 		if dynamics_cfg.has_section_key(prop, "max_rpm"): s.max_rpm = float(dynamics_cfg.get_value(prop, "max_rpm"))
 		if dynamics_cfg.has_section_key(prop, "rpm_rate"): s.rpm_rate = float(dynamics_cfg.get_value(prop, "rpm_rate"))
+	if not _model_rudders.is_empty():
+		var measured := 0.0
+		for r in _model_rudders: measured += r.area
+		if measured > 0.0: s.rudder_area = measured
+		s.rudders = _model_rudders.map(func(r): return { "position": r.position, "area": r.area if measured > 0.0 else 1.0 })
 	var rudder := _first_section("rudder")
 	if rudder != "":
 		if dynamics_cfg.has_section_key(rudder, "area"): s.rudder_area = float(dynamics_cfg.get_value(rudder, "area"))
 		if dynamics_cfg.has_section_key(rudder, "max_angle"): s.max_rudder_deg = float(dynamics_cfg.get_value(rudder, "max_angle"))
 		if dynamics_cfg.has_section_key(rudder, "rate"): s.rudder_rate_deg = float(dynamics_cfg.get_value(rudder, "rate"))
+	if _steers_by_outboards(): # their legs are her rudder: they turn as one with the motors
+		var t : Dictionary = thruster_settings().filter(func(u): return u.has("outboard"))[0]
+		var legs := 0.0
+		for o in _model_outboards: legs += o.area
+		s.rudder_area = legs if legs > 0.0 else 0.06 * hull.length * loading.draft
+		s.skeg = 0.06 # of length x draft: a boat this shape doesn't keep straight without one
+		s.max_rudder_deg = t.helm_angle_deg
+		s.rudder_rate_deg = t.turn_rate_deg
 	if dynamics_cfg.has_section("manoeuvring"):
 		var c := {}
 		for key in dynamics_cfg.get_section_keys("manoeuvring"):
@@ -621,13 +740,18 @@ func report() -> String:
 		elif not placed.is_empty(): kinds.append("%d propellers" % placed.size())
 		elif not _propellers().is_empty(): kinds.append("single screw")
 		for t in thruster_settings():
-			kinds.append("%s %s %.0f kN" % [t.name, "thruster" if t.type == "tunnel" else "pod", t.max_thrust / 1000.0])
-		lines.append("  propulsion:    %s" % (", ".join(kinds) if not kinds.is_empty() else "none (drifts)"))
+			if t.has("outboard"):
+				kinds.append("%s %s, turns %.0f degrees" % [t.name, "%.1f kN" % (t.max_thrust / 1000.0) if t.has("max_thrust") else "(thrust estimated)", t.helm_angle_deg])
+			else: kinds.append("%s %s %.0f kN" % [t.name, "thruster" if t.type == "tunnel" else "pod", t.max_thrust / 1000.0])
+		lines.append("  propulsion:    %s" % (", ".join(kinds) if not kinds.is_empty() else ("none, but a rudder" if has_rudder() else "none (drifts)")))
 		for p in _model_props:
 			var x : float = p.position.x
 			lines.append("    %-12s %s, %s, %s" % [p.node + ":", "%.1f m to %s" % [absf(x), "port" if x < 0.0 else "starboard"] if x != 0.0 else "centreline",
 					"%.1f m across" % p.diameter if p.diameter > 0.0 else "no mesh",
-					"drawn only (the pods drive her)" if p.shaft < 0 else "turns %s going ahead, seen from astern" % ("clockwise" if p.turn > 0 else "anticlockwise")])
+					("on %s" % _model_outboards[p.outboard].node) if p.outboard >= 0 else "drawn only (the pods drive her)" if p.shaft < 0 else "turns %s going ahead, seen from astern" % ("clockwise" if p.turn > 0 else "anticlockwise")])
+		for r in _model_rudders:
+			lines.append("    %-12s %s, %s" % [r.node + ":", "%.1f m to %s" % [absf(r.position.x), "port" if r.position.x < 0.0 else "starboard"] if r.position.x != 0.0 else "centreline",
+					"%.1f m2" % r.area if r.area > 0.0 else "no mesh"])
 		if _visual_template != null:
 			var wnd := windage()
 			lines.append("  windage:       side %.0f m2, front %.0f m2, centre %.1f m %s of midship, %.1f m above the keel" % [wnd.lateral, wnd.frontal,
@@ -683,15 +807,7 @@ centre_of_gravity=Vector3(%.2f, %.2f, %.2f)   ; m; estimated for GM %.2f m
 gyration=Vector3(%.2f, %.2f, %.2f)            ; m about pitch, yaw, roll axes (0.25 L, 0.26 L, 0.38 B)
 ; gm=%.2f             ; target GM (m) used when centre_of_gravity is omitted
 
-[propulsion.main]     ; one propeller; its size and speed are estimated from the ship's length
-type="propeller"
-; diameter=2.4        ; m
-; max_rpm=200
-
-[rudder.main]
-max_angle=35          ; degrees
-; area=6.0            ; m^2
-
+%s
 [wake]
 ; start_width=%.1f    ; m
 ; spread=%.1f         ; m per sqrt(second)
@@ -699,9 +815,25 @@ max_angle=35          ; degrees
 [effects]             ; near wake and spray (defaults suit most ships)
 ; prop_diameter=%.1f  ; m (default 0.35 x hull depth)
 ; spray_threshold=1.2 ; m/s; lower for light, fast boats
-""" % [loading.draft, loading.mass, c.x, c.y, c.z, loading.gm, g.x, g.y, g.z, loading.gm, 0.7 * hull.beam, 0.3 * hull.beam, 0.35 * hull.depth]
+""" % [loading.draft, loading.mass, c.x, c.y, c.z, loading.gm, g.x, g.y, g.z, loading.gm, _steering_text(), 0.7 * hull.beam, 0.3 * hull.beam, 0.35 * hull.depth]
 		if _write(dir.path_join("dynamics.cfg"), t): written.append("dynamics.cfg")
 	return written
+
+# The engine and rudder sections of a new dynamics.cfg. Outboards in the model need no propeller of the
+# ship's own, and no rudder unless the model has one.
+func _steering_text() -> String:
+	var rudder := "\n[rudder.main]\nmax_angle=35          ; degrees\n; area=6.0            ; m^2\n"
+	if not _model_outboards.is_empty():
+		return """[propulsion.motors]   ; the model's outboards, all of them
+type="outboard"
+max_angle=30          ; degrees at full helm
+; max_thrust=2.0      ; kN each; estimated from the boat's length
+""" + ("" if _model_rudders.is_empty() else rudder)
+	return """[propulsion.main]     ; its size and speed are estimated from the ship's length; delete it for a ship without an engine
+type="propeller"
+; diameter=2.4        ; m
+; max_rpm=200
+""" + rudder
 
 func _write(file : String, text : String) -> bool:
 	var f := FileAccess.open(file, FileAccess.WRITE)

@@ -244,6 +244,56 @@ double matching_max_rpm(const HullBody &b, const std::vector<double> &diameters)
 	return 0.5 * (lo + hi);
 }
 
+std::vector<RudderFlow> rudder_flows(const HullBody &b) {
+	const Propulsion &p = b.propulsion;
+	std::vector<RudderFlow> out;
+	const double diameter = p.coefficients.prop_diameter * b.hull_length;
+	if (p.rudders.empty()) {
+		for (const Shaft &s : p.shafts) {
+			out.push_back({ 1.0 / double(p.shafts.size()), s.rpm, s.diameter > 0.0 ? s.diameter : diameter });
+		}
+		return out;
+	}
+	std::vector<Shaft> shafts = p.shafts;
+	if (shafts.empty() && p.max_rpm > 0.0) {
+		Shaft one;
+		one.position_hull = propeller_point_hull(b);
+		one.position_hull.z = b.bow_point_hull.z; // wherever it is, it's ahead of the rudders
+		one.rpm = p.rpm;
+		shafts.push_back(one);
+	}
+	double total = 0.0;
+	for (const Rudder &r : p.rudders) {
+		total += r.area;
+	}
+	for (const Rudder &r : p.rudders) {
+		RudderFlow flow;
+		flow.share = r.area / total;
+		double nearest = 1e9;
+		for (const Shaft &s : shafts) {
+			const double d = s.diameter > 0.0 ? s.diameter : diameter;
+			const double aside = std::abs(s.position_hull.x - r.position_hull.x);
+			if (s.position_hull.z < r.position_hull.z && aside < 0.5 * d && aside < nearest) {
+				nearest = aside;
+				flow.rpm = s.rpm;
+				flow.diameter = d;
+			}
+		}
+		out.push_back(flow);
+	}
+	return out;
+}
+
+double outboard_thrust(const HullBody &b) {
+	const double L = b.hull_length;
+	const double u = 0.4 * std::sqrt(b.hydro.gravity * L);
+	const double resistance = 0.5 * b.hydro.water_density * L * b.propulsion.draft * b.propulsion.coefficients.R0 * u * u;
+	Thruster t; // what's left of a drive's thrust at that speed
+	t.type = Thruster::AZIMUTH;
+	t.max_thrust = t.level = t.command = 1.0;
+	return resistance / length(thruster_force(t, 0.0, { 0, 0, -1 }, { 1, 0, 0 }, u));
+}
+
 void World::estimate_mmg(int i, double draft) {
 	HullBody &b = bodies[i];
 	const double volume = b.mass / b.hydro.water_density;
@@ -321,7 +371,7 @@ void World::step() {
 					s.rpm += std::clamp(s.rpm_target - s.rpm, -p.rpm_rate * dt, p.rpm_rate * dt);
 					sum += s.rpm;
 				}
-				p.rpm = sum / double(p.shafts.size()); // hull and rudder see the mean slipstream
+				p.rpm = sum / double(p.shafts.size()); // the hull sees the mean slipstream
 			} else {
 				p.rpm += std::clamp(p.rpm_target - p.rpm, -p.rpm_rate * dt, p.rpm_rate * dt);
 			}
@@ -358,6 +408,7 @@ void World::step() {
 			in.r = -k.angular_velocity.y; // bow to starboard
 			in.rpm = p.rpm;
 			in.rudder = p.rudder;
+			in.rudders = rudder_flows(b);
 			in.length = b.hull_length;
 			in.draft = p.draft;
 			in.rho = b.hydro.water_density;

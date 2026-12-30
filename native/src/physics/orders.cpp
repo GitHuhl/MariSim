@@ -42,6 +42,7 @@ void list_units(HullBody &b) {
 		add(b.thrusters[i].type == Thruster::AZIMUTH ? PropulsionUnit::POD : PropulsionUnit::TUNNEL, int(i));
 	}
 	b.orders.units = units;
+	b.orders.taken = true;
 }
 
 int unit_side(const HullBody &b, const PropulsionUnit &u) {
@@ -108,7 +109,7 @@ void nudge_helm(HullBody &b, double step) {
 }
 
 void apply_orders(HullBody &b) {
-	if (b.orders.units.empty()) {
+	if (!b.orders.taken) {
 		return;
 	}
 	Propulsion &p = b.propulsion;
@@ -122,7 +123,7 @@ void apply_orders(HullBody &b) {
 				// Thrust to port at the stern swings the bow to starboard; at the bow it's the
 				// other way round.
 				b.thrusters[u.index].command = u.order;
-				b.thrusters[u.index].angle_target = (unit_at_bow(b, u) ? 1.0 : -1.0) * b.orders.helm * POD_HELM_ANGLE;
+				b.thrusters[u.index].angle_target = (unit_at_bow(b, u) ? 1.0 : -1.0) * b.orders.helm * b.thrusters[u.index].helm_angle;
 				break;
 			case PropulsionUnit::TUNNEL:
 				b.thrusters[u.index].command = u.order;

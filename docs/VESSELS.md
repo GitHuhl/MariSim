@@ -141,6 +141,8 @@ Set these up by naming objects in Blender. Names ignore upper and lower case.
 | `spawn_crew` | Empty | Start of the on-foot view, if not the bridge. Put it at eye height. |
 | `walk_collision` (any ending) | Mesh | What people walk on and bump into. Never drawn. |
 | `prop1`, `prop2`, `prop3` and so on | Mesh | A [propeller](#propellers) with its own engine. As many as you like. |
+| `outboard1`, `outboard2` and so on | Mesh | An [outboard motor](#outboards) that steers by turning. |
+| `rudder1`, `rudder2` and so on | Mesh | A [rudder](#rudders). Works with or without an engine. |
 
 For an empty, use *Add > Empty > Plain Axes*. Its local **+Y** axis must point where the person
 looks. A new empty looks toward the stern, so to look ahead turn it half round: *R*, *Z*, *180*.
@@ -176,6 +178,45 @@ turns with that engine around its origin. You don't write positions anywhere.
 - Anything parented to the object turns with it.
 
 `check` lists every propeller it found, with its position, size and direction.
+
+### Outboards
+
+Name each motor `outboard1`, `outboard2` and so on, with its **origin on the swivel** and one of its axes
+upright. Parent its propeller to it, named `prop1` and so on: that propeller belongs to the motor, swings with
+it and gets no engine of its own.
+
+In Blender's outliner, a boat with two motors looks like this:
+
+```
+hull
+clamp1               stays still: any name you like
+outboard1            swings; origin on the swivel
+└── prop1            spins; origin on its shaft, parented to outboard1
+clamp2
+outboard2
+└── prop2
+```
+
+To parent one, select `prop1`, then Shift-select `outboard1`, press *Ctrl P* and choose *Object*. Everything that
+should swing with the motor goes under `outboard1` or is part of its mesh.
+
+- The wheel turns the motors, 30° at full helm. There is no separate rudder unless you add one: the
+  motors' legs, measured from the mesh below the origin, steer a little even when they are stopped.
+- Their thrust is estimated for the top speed of a boat that doesn't plane. Planing isn't simulated.
+- One [`[propulsion.<name>]`](#engines-propulsionname) section with `type="outboard"` can set `max_thrust`,
+  `max_angle`, `rate` and `turn_rate` for all of them.
+
+### Rudders
+
+Name each one `rudder1`, `rudder2` and so on, with its **origin on the stock** and one of its axes upright. The
+helm turns them, and their area is measured from the mesh. A [`[rudder]`](#steering-ruddername) section can set
+`area` (of all together), `max_angle` and `rate`.
+
+- A rudder straight behind a propeller feels its wash, so a short burst ahead against hard rudder swings
+  the ship before she gathers way. A rudder between two propellers doesn't.
+- A rudder needs no engine: it steers whenever the ship moves through the water, drifting before the wind
+  for example.
+- Without rudder objects, a ship with engines gets one estimated rudder behind each propeller.
 
 ### Walking aboard
 
@@ -258,13 +299,14 @@ keel at mid-length and mid-beam, as `Vector3(starboard, up, aft)`. The bow is at
 ### Engines: `[propulsion.<name>]`
 
 A ship without any of these sections drifts, unless her model has [`prop1`](#propellers). `init` writes one
-propeller for you. The name is yours; use one section per unit.
+propeller for you, or a section for the outboards if the model has them. The name is yours; use one section per unit.
 
 | `type` | Settings |
 | --- | --- |
 | `"propeller"` (default) | `diameter` (m), `max_rpm`, `rpm_rate` (rpm per second). Estimated from the ship's length if left out. |
 | `"tunnel"`: bow or stern thruster | `position`, `max_thrust` (kN, default 30), `rate` (share of full thrust per second) |
 | `"azimuth"`: steerable pod or Z-drive | As for tunnel, plus `turn_rate` (degrees per second) |
+| `"outboard"` | As for azimuth, plus `max_angle` (default 30°). `max_thrust` is estimated if left out. `position` only without [`outboard1`](#outboards) in the model. |
 
 - **Propellers in the model win.** If the model has `prop1` and so on, they decide how many there are and
   where. The first propeller section still sets their diameter and rpm.
@@ -337,7 +379,7 @@ of the game's list, and the terminal you started it from says why.
 
 ## Not supported yet
 
-Paint schemes, sounds, thumbnails, navigation lights, smoke, moving parts other than propellers, mooring points and extra
+Paint schemes, sounds, thumbnails, navigation lights, smoke, moving parts other than propellers, outboards and rudders, mooring points and extra
 cameras from the model, and zipped ships.
 [Features](trackers/features.md#user-vessels-and-environments) tracks these. Scripts in a ship
 folder are never run.

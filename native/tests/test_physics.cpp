@@ -1364,6 +1364,76 @@ void test_propellers() {
 	check(three.body(0).propulsion.shafts[1].rpm == 0.0 && heading(three) > 2.0, "propellers: the port one alone turns her to starboard",
 			heading(three), 2.0);
 
+	// Kicking her ahead against hard rudder, as in mooring: from rest, the wash over the rudder swings
+	// her before she gathers way. Coasting past with the engine stopped, the same rudder does little.
+	auto swing = [&](double way, bool kick) {
+		World w;
+		const HullMesh hull = make_ship_hull(ShipHullShape());
+		w.add_hull_body(hull, RHO * displaced_volume_at_draft(hull, 3.5), { 0, 4.5, 1.0 }, { 15, 15.6, 4.56 }, { 0, -3.5, 0 }, 0.0);
+		w.estimate_mmg(0, 3.5);
+		w.enable_mmg(0, 3.5);
+		HullBody &b = w.body(0);
+		list_units(b);
+		b.state.velocity = { 0.0, 0.0, -way };
+		b.propulsion.rudder = b.propulsion.max_rudder;
+		order_helm(b, 1.0);
+		order_ahead(b, kick ? 1.0 : 0.0);
+		for (int i = 0; i < 120 * 30; ++i) {
+			if (i == 120 * 15) {
+				order_ahead(b, 0.0);
+			}
+			w.step();
+		}
+		return heading(w);
+	};
+	const double kicked = swing(0.0, true), coasting = swing(1.0, false);
+	check(kicked > 10.0 && kicked > 3.0 * coasting, "kick ahead against hard rudder swings her from rest, far more than coasting", kicked, coasting);
+
+	// One engine ahead and the other astern, hard rudder: a rudder behind the one going ahead feels its
+	// wash, a rudder between them feels neither. And a rudder steers a ship that has no engine.
+	auto rudder_force = [&](std::vector<Rudder> rudders, double way, bool engines) {
+		World w;
+		const HullMesh hull = make_ship_hull(ShipHullShape());
+		w.add_hull_body(hull, RHO * displaced_volume_at_draft(hull, 3.5), { 0, 4.5, 1.0 }, { 15, 15.6, 4.56 }, { 0, -3.5, 0 }, 0.0);
+		w.estimate_mmg(0, 3.5);
+		w.enable_mmg(0, 3.5);
+		HullBody &b = w.body(0);
+		if (engines) {
+			b.propulsion.shafts = { shaft(-2.5, 1.8), shaft(2.5, 1.8) };
+			b.propulsion.shafts[0].rpm = b.propulsion.shafts[0].rpm_target = b.propulsion.max_rpm;
+			b.propulsion.shafts[1].rpm = b.propulsion.shafts[1].rpm_target = -b.propulsion.max_rpm;
+		} else {
+			b.propulsion.max_rpm = 0.0;
+		}
+		b.propulsion.rudders = rudders;
+		b.propulsion.rudder = b.propulsion.rudder_target = b.propulsion.max_rudder;
+		b.state.velocity = { 0.0, 0.0, -way };
+		w.step();
+		return b.propulsion.last.rudder_force;
+	};
+	auto rudder = [](double x) {
+		Rudder r;
+		r.position_hull = { x, 1.0, 27.0 };
+		return r;
+	};
+	const double behind = rudder_force({ rudder(-2.5), rudder(2.5) }, 0.0, true), between = rudder_force({ rudder(0.0) }, 0.0, true);
+	check(behind > 1e4 && std::abs(between) < 0.01 * behind, "rudders: each feels the propeller in front of it, none between two", behind, between);
+	check(std::abs(rudder_force({}, 0.0, true) / behind - 1.0) < 1e-9, "rudders: not placed, there's one behind each propeller");
+	check(rudder_force({ rudder(0.0) }, 3.0, false) > 1e4, "rudders: moving through the water steers without an engine",
+			rudder_force({ rudder(0.0) }, 3.0, false), 1e4);
+
+	{
+		World w;
+		const HullMesh hull = make_ship_hull(ShipHullShape());
+		w.add_hull_body(hull, RHO * displaced_volume_at_draft(hull, 3.5), { 0, 4.5, 1.0 }, { 15, 15.6, 4.56 }, { 0, -3.5, 0 }, 0.0);
+		w.enable_mmg(0, 3.5);
+		w.body(0).propulsion.max_rpm = 0.0;
+		list_units(w.body(0));
+		order_helm(w.body(0), 1.0);
+		w.step();
+		check(w.body(0).orders.units.empty() && w.body(0).propulsion.rudder > 0.0, "rudders: the helm turns it without an engine");
+	}
+
 	// Three flat blades around a shaft tilted 8 degrees, slanted 30 degrees either way.
 	const double tilt = 8.0 * M_PI / 180.0;
 	const Vec3 at{ 2.0, 1.0, 25.0 }, axis{ 0.0, std::sin(tilt), -std::cos(tilt) };
@@ -1468,6 +1538,48 @@ void test_thrusters() {
 		check(speed > 1.5 && std::abs(straight) < 1.0, "azimuth drive propels her straight ahead", speed, 1.5);
 		check(yaw_deg(w) < straight - 10.0, "pod thrust to starboard swings the bow to port", yaw_deg(w), straight - 10.0);
 	}
+	// Two outboards, whose legs are the only rudder: the estimated thrust gives the speed asked for, she keeps straight,
+	// and the helm turns the motors to their own largest angle.
+	{
+		World w = make();
+		HullBody &b = w.body(0);
+		b.propulsion.max_rpm = 0.0;
+		b.propulsion.max_rudder = 30.0 * M_PI / 180.0; // the motors' legs, which turn with them
+		const double wanted = 0.4 * std::sqrt(b.hydro.gravity * b.hull_length);
+		for (int side = -1; side <= 1; side += 2) {
+			Thruster t;
+			t.type = Thruster::AZIMUTH;
+			t.position_hull = { 2.0 * side, 1.0, bow_z + 58.0 };
+			t.max_thrust = 0.5 * outboard_thrust(b);
+			t.helm_angle = 30.0 * M_PI / 180.0;
+			b.thrusters.push_back(t);
+		}
+		list_units(b);
+		order_ahead(b, 1.0);
+		for (int i = 0; i < 120 * 300; ++i) {
+			w.step();
+		}
+		const double speed = b.propulsion.u, straight = yaw_deg(w);
+		check(std::abs(speed / wanted - 1.0) < 0.05, "outboards: estimated thrust gives hull speed", speed, wanted);
+		check(std::abs(straight) < 2.0, "outboards: she keeps straight", straight, 2.0);
+		order_helm(b, 1.0);
+		for (int i = 0; i < 120 * 10; ++i) {
+			w.step();
+		}
+		check(std::abs(b.thrusters[0].angle + 30.0 * M_PI / 180.0) < 1e-6, "outboards: full helm turns them to their largest angle",
+				b.thrusters[0].angle * 180.0 / M_PI, -30.0);
+		check(yaw_deg(w) > straight + 5.0, "outboards: starboard helm turns her to starboard", yaw_deg(w) - straight, 5.0);
+	}
+	// Course stability of a blunt boat, 6 x 2.2 x 0.55 m (linear theory: positive holds a course).
+	auto stability = [](double skeg) {
+		const double L = 6.0, B = 2.2, T = 0.55, cb = 0.85;
+		MmgCoefficients c = mmg_estimate(L, B, T, cb);
+		add_skeg(c, skeg);
+		const double m = 2.0 * cb * B / L; // mass / (0.5 rho L^2 T)
+		return c.Yv * c.Nr - c.Nv * (c.Yr - m - c.mx);
+	};
+	check(stability(0.0) < 0.0 && stability(0.15) > stability(0.06) && stability(0.06) > stability(0.0), "skeg: steadies a boat too blunt to hold a course",
+			stability(0.06), stability(0.0));
 	World a = make(), b = make();
 	for (World *w : { &a, &b }) {
 		Thruster t;

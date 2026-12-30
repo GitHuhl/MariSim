@@ -69,7 +69,7 @@ func _begin_ship(obstacles : WakeObstacles = null, vessel_paths := PackedStringA
 	moving_parts = MovingParts.new(pack, ship)
 	max_rudder_deg = pack.propulsion_settings().get("max_rudder_deg", 35.0)
 	add_child(hud)
-	hud.setup(sim.get_body_units(ship_id), max_rudder_deg, _has_autopilot())
+	hud.setup(sim.get_body_units(ship_id), max_rudder_deg, _has_autopilot(), pack.has_rudder())
 	hud.helm_ordered.connect(func(helm):
 		_take_over()
 		sim.set_body_helm(ship_id, helm))
@@ -167,7 +167,7 @@ func _sync() -> void:
 
 ## Who drives, for the HUD.
 func _pilot_text() -> String:
-	return "Manual" if pack.has_propulsion() else "No propulsion (drifting)"
+	return "Manual" if pack.has_propulsion() else ("No engine" if pack.has_rudder() else "No propulsion (drifting)")
 
 func _has_autopilot() -> bool:
 	return false
@@ -215,7 +215,7 @@ func _unhandled_input(event : InputEvent) -> void:
 
 ## Ship keys (outside the on-foot view).
 func _ship_key(event : InputEventKey) -> void:
-	if not pack.has_propulsion(): return
+	if not pack.has_propulsion() and not pack.has_rudder(): return
 	match event.physical_keycode:
 		KEY_W, KEY_S:
 			var step := 0.1 if event.physical_keycode == KEY_W else -0.1

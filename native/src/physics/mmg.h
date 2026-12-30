@@ -12,6 +12,8 @@
 
 #include "math.h"
 
+#include <vector>
+
 namespace marisim::physics {
 
 struct MmgCoefficients {
@@ -47,12 +49,20 @@ struct MmgCoefficients {
 	double crossflow_v0 = 0.1; // m/s
 };
 
+// One of several rudders: its share of the rudder area, and the propeller whose wash it stands in.
+struct RudderFlow {
+	double share = 1.0;
+	double rpm = 0.0;
+	double diameter = 0.0; // m; 0: no propeller in front of it
+};
+
 struct MmgInput {
 	double u = 0.0; // surge speed, m/s (+ forward)
 	double v = 0.0; // sway speed, m/s (+ starboard)
 	double r = 0.0; // yaw rate, rad/s (+ bow to starboard)
 	double rpm = 0.0; // propeller revolutions per minute (+ ahead)
-	double rudder = 0.0; // rad (+ trailing edge to port: turns the bow to starboard)
+	double rudder = 0.0; // rad (+ trailing edge to starboard: turns the bow to starboard)
+	std::vector<RudderFlow> rudders; // empty: one, in the wash of the propeller at rpm
 	double length = 100.0, draft = 5.0; // m
 	double rho = 1025.0;
 };
@@ -62,6 +72,10 @@ struct MmgOutput {
 	double thrust = 0.0; // N (propeller, before thrust deduction)
 	double rudder_force = 0.0; // N normal to the rudder
 };
+
+// Adds a fixed fin under the stern, `area` / (L d), to the hull coefficients. Short, beamy hulls
+// need one to hold a course: boats with outboards have a skeg or a V-shaped bottom that does this.
+void add_skeg(MmgCoefficients &c, double area);
 
 MmgOutput mmg_forces(const MmgCoefficients &c, const MmgInput &in);
 

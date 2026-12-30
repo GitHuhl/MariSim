@@ -12,6 +12,15 @@ void mmg_added_mass(const MmgCoefficients &c, double length, double draft, doubl
 	jz = c.Jz * q * length * length;
 }
 
+void add_skeg(MmgCoefficients &c, double area) {
+	const double f = 2.5 * area; // lift slope of a low fin
+	const double x = -0.5; // at the stern: it meets the water at v + x r
+	c.Yv -= f;
+	c.Yr -= f * x;
+	c.Nv -= f * x;
+	c.Nr -= f * x * x;
+}
+
 double shaft_thrust(const MmgCoefficients &c, double u, double rpm, double length, double rho) {
 	const double n = rpm / 60.0, D = c.prop_diameter * length;
 	if (std::abs(n) < 1e-6) {
@@ -80,22 +89,35 @@ MmgOutput mmg_forces(const MmgCoefficients &c, const MmgInput &in) {
 
 	// Rudder: inflow from the propeller slipstream (ahead only) and the hull's drift/yaw.
 	const double eta = c.hub_ratio;
-	double ur;
-	if (n > 0.0) {
-		const double slip = std::sqrt(std::max(0.0, up * up + 8.0 * kt * n * n * D * D / M_PI));
-		const double a = up + c.kappa * (slip - up);
-		ur = c.epsilon * std::sqrt(eta * a * a + (1.0 - eta) * up * up);
-	} else {
-		ur = c.epsilon * up;
-	}
 	const double beta_r = beta - c.lR * rp;
 	const double gamma = beta_r < 0.0 ? c.gamma_neg : c.gamma_pos;
 	const double vr = U * gamma * beta_r;
-	const double ur2 = ur * ur + vr * vr;
-	const double alpha = in.rudder - std::atan2(vr, std::max(std::abs(ur), 1e-6)) * (ur >= 0.0 ? 1.0 : -1.0);
 	const double f_alpha = 6.13 * c.aspect / (c.aspect + 2.25);
 	const double area = c.rudder_area * L * d;
-	const double fn = 0.5 * rho * area * ur2 * f_alpha * std::sin(alpha);
+	const auto normal_force = [&](double rps, double diameter, double thrust_coefficient) {
+		double ur = c.epsilon * up;
+		if (rps > 0.0 && diameter > 0.0) {
+			const double slip = std::sqrt(std::max(0.0, up * up + 8.0 * thrust_coefficient * rps * rps * diameter * diameter / M_PI));
+			const double a = up + c.kappa * (slip - up);
+			ur = c.epsilon * std::sqrt(eta * a * a + (1.0 - eta) * up * up);
+		}
+		const double ur2 = ur * ur + vr * vr;
+		const double alpha = in.rudder - std::atan2(vr, std::max(std::abs(ur), 1e-6)) * (ur >= 0.0 ? 1.0 : -1.0);
+		return 0.5 * rho * area * ur2 * f_alpha * std::sin(alpha);
+	};
+	double fn = 0.0;
+	if (in.rudders.empty()) {
+		fn = normal_force(n, D, kt);
+	}
+	for (const RudderFlow &r_flow : in.rudders) {
+		const double rps = r_flow.rpm / 60.0;
+		double k = 0.0;
+		if (rps > 1e-6 && r_flow.diameter > 0.0) {
+			const double j = std::abs(up) / (rps * r_flow.diameter);
+			k = std::max(0.0, c.k0 + c.k1 * j + c.k2 * j * j);
+		}
+		fn += r_flow.share * normal_force(rps, r_flow.diameter, k);
+	}
 	out.rudder_force = fn;
 	out.X += -(1.0 - c.tR) * fn * std::sin(in.rudder);
 	out.Y += -(1.0 + c.aH) * fn * std::cos(in.rudder);

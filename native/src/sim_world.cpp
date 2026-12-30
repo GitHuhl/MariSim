@@ -680,6 +680,7 @@ void SimWorld::enable_body_propulsion(int id, const Dictionary &s) {
 	if (s.has("rudder_area")) {
 		c.rudder_area = double(s["rudder_area"]) / (b.hull_length * draft);
 	}
+	ph::add_skeg(c, std::max(0.0, double(s.get("skeg", 0.0))));
 	// MMG coefficient overrides by name ([manoeuvring] in a vessel pack).
 	const Dictionary coeffs = s.get("coefficients", Dictionary());
 	struct Named {
@@ -717,6 +718,17 @@ void SimWorld::enable_body_propulsion(int id, const Dictionary &s) {
 		shaft.diameter = double(sd.get("diameter", 0.0));
 		p.shafts.push_back(shaft);
 		diameters.push_back(shaft.diameter > 0.0 ? shaft.diameter : c.prop_diameter * b.hull_length);
+	}
+	// Placed rudders: { position (vessel frame), area (m^2) }.
+	const Array rudders = s.get("rudders", Array());
+	p.rudders.clear();
+	for (int64_t k = 0; k < rudders.size(); ++k) {
+		const Dictionary rd = rudders[k];
+		const Vector3 at = rd.get("position", Vector3());
+		ph::Rudder rudder;
+		rudder.position_hull = { at.x, at.y, at.z };
+		rudder.area = std::max(1e-6, double(rd.get("area", 1.0)));
+		p.rudders.push_back(rudder);
 	}
 	double max_rpm = double(s.get("max_rpm", 0.0));
 	p.draft = draft;
@@ -759,6 +771,11 @@ int SimWorld::add_body_thruster(int id, const Dictionary &s) {
 	const String type = s.get("type", "tunnel");
 	ERR_FAIL_COND_V_MSG(type != "tunnel" && type != "azimuth", -1, "SimWorld: thruster type must be \"tunnel\" or \"azimuth\".");
 	t.type = type == "azimuth" ? ph::Thruster::AZIMUTH : ph::Thruster::TUNNEL;
+	t.outboard = bool(s.get("outboard", false));
+	if (s.has("outboard_share")) { // no thrust given: this share of what her outboards need
+		t.max_thrust = double(s["outboard_share"]) * ph::outboard_thrust(world.body(id));
+	}
+	t.helm_angle = double(s.get("helm_angle_deg", t.helm_angle * 180.0 / M_PI)) * M_PI / 180.0;
 	const Vector3 pos = s.get("position", Vector3());
 	t.position_hull = { pos.x, pos.y, pos.z };
 	t.max_thrust = double(s.get("max_thrust", t.max_thrust));
@@ -806,7 +823,9 @@ Array SimWorld::get_body_units(int id) const {
 			d["type"] = u.type == ph::PropulsionUnit::POD ? "pod" : "tunnel";
 			d["actual"] = b.thrusters[u.index].level;
 			if (u.type == ph::PropulsionUnit::POD) {
-				d["turned"] = (ph::unit_at_bow(b, u) ? 1.0 : -1.0) * b.thrusters[u.index].angle / ph::POD_HELM_ANGLE;
+				d["turned"] = (ph::unit_at_bow(b, u) ? 1.0 : -1.0) * b.thrusters[u.index].angle / b.thrusters[u.index].helm_angle;
+				d["outboard"] = b.thrusters[u.index].outboard;
+				d["helm_deg"] = b.thrusters[u.index].helm_angle * 180.0 / M_PI;
 			}
 		}
 		out.push_back(d);
