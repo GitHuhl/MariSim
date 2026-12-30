@@ -4,10 +4,12 @@
 // slamming, a rolling flank). Emitted in the physics step from the waterline segments of the
 // buoyancy clipping, with a seeded RNG, so it is deterministic; physics never reads it back.
 //
-// Particles fly ballistically with linear air drag k; position is closed-form,
-//   p(t) = p0 + v0 (1 - e^-kt) / k + g (t / k - (1 - e^-kt) / k^2),
+// Particles fly ballistically with linear air drag k toward the speed of the air, w (horizontal);
+// position is closed-form,
+//   p(t) = p0 + w t + (v0 - w) (1 - e^-kt) / k + g (t / k - (1 - e^-kt) / k^2),
 // so they cost nothing per step and render smoothly at any frame time. Each one lives until it
-// falls back to its emission height (solved once at emission). Pure C++.
+// falls back to its emission height (solved once at emission), and thins out as it rises.
+// Pure C++.
 
 #include "hydro.h"
 #include "math.h"
@@ -33,12 +35,16 @@ struct SpraySettings {
 	double drag = 0.8; // 1/s, linear air drag
 	double min_size = 0.4, max_size = 1.6; // m (a particle stands for a clump of droplets)
 	double max_life = 4.0; // s
+	double fade_height = 1.2; // m above the launch point where 1/e of the opacity is left; <= 0: no fading
 };
 
 struct SprayParticle {
 	Vec3 p0, v0;
 	double t0 = 0.0, life = 0.0, size = 0.0;
 	double drag = 0.0; // 1/s
+	Vec3 wind; // m/s, horizontal: the air it flies through
+	double apex_time = 0.0; // s after launch
+	double fade_height = 0.0; // m
 };
 
 class SprayField {
@@ -48,6 +54,9 @@ public:
 
 	int max_particles = 4096;
 	double gravity = 9.81;
+	// True wind 10 m up (velocity the air moves with, world, m/s; only x and z count). Applies to
+	// particles emitted from now on.
+	Vec3 wind;
 
 	// Emit for one body over one step ending at `time`, from its waterline segments (world);
 	// velocities from the body's rigid motion. `accumulator` carries fractional particles.
@@ -58,10 +67,17 @@ public:
 
 	const std::vector<SprayParticle> &particles() const { return list; }
 	Vec3 position(const SprayParticle &p, double time) const;
+	// 1 at the water, less the higher the particle has been: a sheet of water breaks up into mist
+	// on its way up and doesn't close again on its way down.
+	double opacity(const SprayParticle &p, double time) const;
 	void clear() { list.clear(); }
 
 	// Deterministic generator (SplitMix64); uniform in [0, 1).
 	double uniform();
+
+	// Wind speed at `height` m above the sea / wind speed at 10 m: the logarithmic profile over
+	// open water.
+	static double wind_profile(double height);
 
 private:
 	uint64_t rng;

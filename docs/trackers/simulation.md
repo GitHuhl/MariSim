@@ -40,7 +40,7 @@ This order is a recommendation, not a decision, and starts after the architectur
 | Tides | Missing | Mean water level is fixed. | Rise and fall, and depths that follow it |
 | Currents and tidal streams | Missing | The water stands still apart from a ship's own wash. | Set and drift on the ship, and a difference between speed through the water and over the ground |
 | Ship wake | Solid | Bow and stern waves, foam, slick and propeller wash, with wave angle and length checked against theory | Wave height is tuned by eye. Ships do not feel each other's wake. |
-| Spray and breaking waves | Partial | Spray comes off the bow and hull. Foam marks where waves would break. | Spray ignores the wind, and breaking is drawn as foam only. |
+| Spray and breaking waves | Partial | Spray comes off the bow, hull and wave crests, blows downwind and thins out as it rises. Foam marks where waves would break. | Spray passes through decks, and the hull doesn't shelter it from the wind. Breaking is drawn as foam only. |
 
 ## Ship motion and propulsion
 

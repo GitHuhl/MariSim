@@ -130,6 +130,7 @@ void SimWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("stop_body_thrusters", "id"), &SimWorld::stop_body_thrusters);
 	ClassDB::bind_method(D_METHOD("stop_body", "id"), &SimWorld::stop_body);
 	ClassDB::bind_method(D_METHOD("set_wind", "speed", "from_deg"), &SimWorld::set_wind);
+	ClassDB::bind_method(D_METHOD("get_wind"), &SimWorld::get_wind);
 	ClassDB::bind_method(D_METHOD("set_wave_drift", "significant_height", "toward_deg"), &SimWorld::set_wave_drift);
 	ClassDB::bind_method(D_METHOD("set_body_windage", "id", "lateral_area", "frontal_area", "centre"), &SimWorld::set_body_windage);
 	ClassDB::bind_method(D_METHOD("add_body_thruster", "id", "settings"), &SimWorld::add_body_thruster);
@@ -561,6 +562,7 @@ PackedFloat32Array SimWorld::get_spray_buffer(int capacity) const {
 		o[11] = float(p.z);
 		o[12] = float(age / q.life);
 		o[13] = float(q.size);
+		o[14] = float(f.opacity(q, t));
 		o[15] = 1.0f;
 		++k;
 	}
@@ -699,6 +701,10 @@ void SimWorld::set_wind(double speed, double from_deg) {
 	// Blowing toward from + 180: compass bearing b points (sin b, 0, -cos b) in x east, z south.
 	const double b = (from_deg + 180.0) * M_PI / 180.0;
 	world.wind = { speed * std::sin(b), 0.0, -speed * std::cos(b) };
+}
+
+Vector3 SimWorld::get_wind() const {
+	return Vector3(world.wind.x, world.wind.y, world.wind.z);
 }
 
 void SimWorld::set_wave_drift(double hs, double toward_deg) {

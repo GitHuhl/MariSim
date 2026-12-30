@@ -18,7 +18,17 @@ double rise(double vy0, double k, double g, double t) {
 	return k > 1e-9 ? vy0 * e - g * (t - e) / k : vy0 * t - 0.5 * g * t * t;
 }
 
+// Time after launch at which a particle launched upward at vy0 > 0 turns.
+double apex_time(double vy0, double k, double g) {
+	return k > 1e-9 ? std::log1p(k * vy0 / g) / k : vy0 / g;
+}
+
 } // namespace
+
+double SprayField::wind_profile(double height) {
+	const double roughness = 3e-4; // m, open sea in a fresh breeze (Charnock)
+	return std::log(std::max(height, 0.1) / roughness) / std::log(10.0 / roughness);
+}
 
 double SprayField::uniform() {
 	uint64_t z = (rng += 0x9e3779b97f4a7c15ull);
@@ -38,8 +48,7 @@ double SprayField::flight_time(double vy0, double k, double max_life) const {
 	// Bisection on the descending root (the height is concave in t).
 	double lo = 0.0, hi = max_life;
 	// Start lo at the apex so only the descending root is bracketed.
-	const double apex = k > 1e-9 ? std::log1p(k * vy0 / gravity) / k : vy0 / gravity;
-	lo = std::min(apex, max_life);
+	lo = std::min(apex_time(vy0, k, gravity), max_life);
 	for (int i = 0; i < 48; ++i) {
 		const double mid = 0.5 * (lo + hi);
 		(rise(vy0, k, gravity, mid) > 0.0 ? lo : hi) = mid;
@@ -50,8 +59,16 @@ double SprayField::flight_time(double vy0, double k, double max_life) const {
 Vec3 SprayField::position(const SprayParticle &p, double time) const {
 	const double t = std::clamp(time - p.t0, 0.0, p.life);
 	const double e = relax(p.drag, t);
-	const Vec3 h = p.v0 * e;
+	const Vec3 h = p.v0 * e + p.wind * (t - e);
 	return p.p0 + Vec3{ h.x, rise(p.v0.y, p.drag, gravity, t), h.z };
+}
+
+double SprayField::opacity(const SprayParticle &p, double time) const {
+	if (p.fade_height <= 0.0) {
+		return 1.0;
+	}
+	const double t = std::clamp(time - p.t0, 0.0, std::min(p.life, p.apex_time));
+	return std::exp(-std::max(0.0, rise(p.v0.y, p.drag, gravity, t)) / p.fade_height);
 }
 
 void SprayField::emit(const SpraySettings &st, const std::vector<WaterlineSegment> &segments, const Vec3 &com, const Vec3 &velocity,
@@ -113,6 +130,11 @@ void SprayField::emit(const SpraySettings &st, const std::vector<WaterlineSegmen
 		q.size = st.min_size + (st.max_size - st.min_size) * uniform() * std::min(1.0, e / st.reference_speed);
 		q.life = flight_time(q.v0.y, q.drag, st.max_life);
 		if (q.life > 0.0) {
+			q.fade_height = st.fade_height;
+			q.apex_time = apex_time(q.v0.y, q.drag, gravity);
+			// The air at the mean height of the flight, 2/3 of the top.
+			const double air = wind_profile(2.0 / 3.0 * rise(q.v0.y, q.drag, gravity, q.apex_time));
+			q.wind = { wind.x * air, 0.0, wind.z * air };
 			list.push_back(q);
 		}
 	}

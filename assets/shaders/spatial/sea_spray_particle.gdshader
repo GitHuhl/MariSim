@@ -21,6 +21,11 @@ uniform vec3 particle_scale;
 uniform float lifetime = 3.0; // Actual lifetime of a particle.
 uniform float lifetime_randomness : hint_range(0.0, 1.0) = 0.25;
 
+uniform vec2 wind;                 // True wind 10 m up (m/s): the way the air moves along world x and z.
+uniform float drag = 0.8;          // How quickly the spray takes up the wind's speed (1/s), as in physics/spray.h.
+uniform float fade_height = 1.2;   // Height above the water where 1/e of the opacity is left (m).
+#define WIND_NEAR_SEA     0.78     // Wind 1 m up / wind 10 m up (SprayField::wind_profile).
+
 group_uniforms cascade_data;
 uniform vec4 map_scales[MAX_CASCADES];               // Scales for displacement/normal maps. Packed: [uv scale, displacement scale, normal scale]
 uniform vec4 map_offsets[MAX_CASCADES];              // Floating-origin UV offset per cascade (xy), already wrapped to [0, 1).
@@ -66,6 +71,15 @@ void start() {
 	}
 }
 
+vec3 sea_displacement(vec2 at) {
+	vec3 displacement = vec3(0);
+	for (uint i = 0U; i < num_cascades; ++i) {
+		vec3 scales = map_scales[i].xyz;
+		displacement += texture(displacements, vec3(at*scales.xy + map_offsets[i].xy, float(i))).xyz * scales.z;
+	}
+	return displacement;
+}
+
 // Source: https://iquilezles.org/articles/functions/
 float exp_impulse(float x, float k) {
     float h = k*x;
@@ -103,18 +117,20 @@ void process() {
 			// --- PARTICLE POSITION SHAPING ---
 			// Read displacements from displacement maps. Particles which are active will follow the
 			// displacement map for their lifetime.
-			vec3 displacement = vec3(0);
-			for (uint i = 0U; i < num_cascades; ++i) {
-				vec3 scales = map_scales[i].xyz;
-				displacement += texture(displacements, vec3(START_POS.xz*scales.xy + map_offsets[i].xy, float(i))).xyz * scales.z;
-			}
+			vec3 displacement = sea_displacement(START_POS.xz);
 			// We multiply the horizontal displacement by a factor < 1 to prevent jittering that occasionally
 			// occurs from this method.
 			displacement *= vec3(0.75,1,0.75);
 			// The particle will follow a parabolic trajectory vertically w.r.t. the displacement height
 			// so that it rises and sinks in to the ground over its lifetime.
 			displacement += vec3(0, -5.0*pow(2.5*t - 0.45, 2.0)*SCALE_FACTOR + 0.5, 0);
-			POSITION = START_POS + displacement;
+			// The wind carries it off the crest, with the same linear drag as spray from a hull.
+			float age = t*PARTICLE_LIFETIME;
+			vec2 drift = wind * WIND_NEAR_SEA * (age - (1.0 - exp(-drag*age))/drag);
+			POSITION = START_POS + displacement + vec3(drift.x, 0, drift.y);
+			// It thins out where the water has dropped away beneath it.
+			float height = displacement.y - sea_displacement(START_POS.xz + drift).y;
+			CUSTOM.y = exp(-max(height - 0.5, 0.0)/fade_height); // For use in mesh shader
 
 			// --- PARTICLE SCALE SHAPING ---
 			float size = PARTICLE_LIFETIME / lifetime; // Shorter particle lifetime = smaller size.

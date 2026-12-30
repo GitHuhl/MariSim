@@ -43,6 +43,15 @@ func _process(_delta : float) -> void:
 		var gale := Weather.measure_hs(scene.sim, com0[0], com0[2])
 		_check(moderate > 1.0 and moderate < 3.5, "moderate breeze: Hs %.1f m (1-3.5)" % moderate)
 		_check(gale > 4.0 and gale < 8.0, "gale rebuilds the physics sea: Hs %.1f m (4-8)" % gale)
+		# The spray off the wave crests and the ships feel one wind, also after it turns.
+		var from : float = scene.weather.wind_from
+		for turn in [0.0, 130.0]:
+			scene.weather.wind_from = from + turn
+			scene.apply_weather()
+			var ships : Vector3 = scene.sim.get_wind()
+			var crests : Vector2 = scene.water.SPRAY_MAT.get_shader_parameter(&"wind")
+			_check(ships.length() > 15.0 and crests.distance_to(Vector2(ships.x, ships.z)) < 0.01, "crest spray and ships feel the same wind, turned %.0f deg: %s" % [turn, crests])
+		scene.weather.wind_from = from
 		scene.weather.set_preset(Weather.MODERATE)
 		scene.apply_weather()
 		_check(Weather.measure_hs(scene.sim, com0[0], com0[2]) == moderate, "moderate preset restores the same sea")

@@ -744,6 +744,54 @@ void test_turbulence_sources() {
 	const SprayParticle &q = f.particles().at(0);
 	check(std::abs(q.life - 2.0 * q.v0.y / G) < 1e-9, "spray: drag-free flight time 2 vy / g (s)", q.life, 2.0 * q.v0.y / G);
 
+	// Wind: the drop flies as a step-by-step solution of the same drag law says, carried downwind by
+	// air that moves slower near the sea, and lands at the same moment as in still air.
+	{
+		ss.drag = 0.8;
+		SprayField still, blown;
+		blown.wind = { 12.0, 0.0, -9.0 };
+		double acc1 = 0.0, acc2 = 0.0;
+		still.emit(ss, seg, { 0, 0, 1 }, { 0, 0, -4.0 }, { 0, 0, 0 }, 1.0, 1.0, acc1);
+		blown.emit(ss, seg, { 0, 0, 1 }, { 0, 0, -4.0 }, { 0, 0, 0 }, 1.0, 1.0, acc2);
+		const SprayParticle &a = still.particles().at(0), &c = blown.particles().at(0);
+		check(a.life == c.life && a.v0.x == c.v0.x && a.v0.z == c.v0.z, "spray: wind leaves launch and flight time alone");
+		const Vec3 drift = blown.position(c, c.t0 + c.life) - still.position(a, a.t0 + a.life);
+		check(drift.x > 0.5 && std::abs(drift.z / drift.x + 0.75) < 1e-9 && drift.y == 0.0, "spray: carried straight downwind (m)", drift.x, 0.5);
+		const double air = c.wind.x / blown.wind.x;
+		check(air > 0.6 && air < 1.0, "spray: less wind near the sea than 10 m up (ratio)", air, 1.0);
+		Vec3 at = c.p0, v = c.v0;
+		const int n = 200000;
+		const double h = c.life / n;
+		for (int i = 0; i < n; ++i) {
+			const Vec3 acc_mid = (c.wind - (v + ((c.wind - v) * c.drag + Vec3{ 0, -G, 0 }) * (0.5 * h))) * c.drag + Vec3{ 0, -G, 0 };
+			at += (v + acc_mid * (0.5 * h)) * h;
+			v += acc_mid * h;
+		}
+		const double err = length(at - blown.position(c, c.t0 + c.life));
+		check(err < 1e-6, "spray: flight in wind equals the integrated drag law (m)", err, 1e-6);
+
+		// Opacity: full at the water, thinner the higher it gets, and it stays thin coming down.
+		const double top = blown.position(c, c.t0 + c.apex_time).y - c.p0.y;
+		check(blown.opacity(c, c.t0) == 1.0, "spray: opaque where it leaves the water");
+		const double thin = blown.opacity(c, c.t0 + c.apex_time);
+		check(std::abs(thin - std::exp(-top / ss.fade_height)) < 1e-12 && thin < 0.9, "spray: thins out with height", thin, 0.9);
+		bool falling = true;
+		for (int i = 1; i <= 50; ++i) {
+			falling = falling && blown.opacity(c, c.t0 + c.life * i / 50.0) <= blown.opacity(c, c.t0 + c.life * (i - 1) / 50.0);
+		}
+		check(falling, "spray: never gets thicker again");
+	}
+	// The world hands its wind to the spray.
+	{
+		World e = box_world(2.0, T - 1.5, 0.0, HydroParams());
+		e.body(0).state.velocity = { 0, -4.0, 0 };
+		e.wind = { 0.0, 0.0, 14.0 };
+		for (int i = 0; i < 60 && e.spray().particles().empty(); ++i) {
+			e.step();
+		}
+		check(!e.spray().particles().empty() && e.spray().particles()[0].wind.z > 5.0, "spray: blown by the same wind as the ships");
+	}
+
 	// A box dropped onto the water slams: a burst of spray.
 	World d = box_world(2.0, T - 1.5, 0.0, HydroParams());
 	d.body(0).state.velocity = { 0, -4.0, 0 };
