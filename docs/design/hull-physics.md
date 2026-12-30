@@ -49,6 +49,7 @@ world. The smoke test floats a ship 7700 km from the origin.
 `mesh_hull.cpp` makes a physics hull from any 3D model. It casts rays across the model at 24 stations
 and 10 heights, keeps the outermost hits on each side, and joins them into a closed mesh. Game models
 are rarely watertight, and this ignores interiors, loose parts and open decks. The same rays find the
-length axis, the bow and the deck. A closed hull mesh supplied with the model is used as it is.
+length axis and the deck. The bow is at the model's +Z, which is Blender's Front view; only a model that
+lies along X has its finer end taken as the bow. A closed hull mesh supplied with the model is used as it is.
 
 [Adding user vessels](../VESSELS.md#the-hull) covers how to use it.

@@ -12,6 +12,17 @@ change with it.
 > Only install ship folders from people you trust. A ship's `.cfg` file
 > [can run hidden code](trackers/known-problems.md#ship-files-can-run-code) when MariSim reads it.
 
+## Which way she faces
+
+In Blender, model the ship so that the **Front view (numpad 1) shows her bow** and the Back view her
+stern. She then lies along the green Y axis, bow toward −Y. Export with the default settings and she
+sails the right way round, with nothing to set.
+
+In Front view you look at her from ahead, so her port side is on your right (+X).
+
+Other programs: glTF calls this direction +Z. A model that lies along X has no agreed front, so MariSim
+takes the finer end as the bow. If that's wrong, set [`bow_axis`](#vesselcfg).
+
 ## Quick start
 
 The ship checker still needs a [built clone](BUILDING.md#inside-the-shell) with its assets imported. From
@@ -30,7 +41,7 @@ My Ship (local.my_ship)
   model:         my_ship.glb
   physics hull:  lofted from the visual model (add a 'physics_hull' mesh to control it); 960 triangles, closed: yes
   dimensions:    L 60.0 m, B 12.0 m, D 7.0 m (keel to deck), model height 19.0 m
-  bow:           model +x axis
+  bow:           model +z axis
   loading:       draft 3.83 m, displacement 1694 t, KG 4.40 m, GM 0.96 m, roll period 9.3 s
   estimated:     draft, centre_of_gravity, gyration (write dynamics.cfg to set them)
   propulsion:    none (drifts)
@@ -39,8 +50,7 @@ My Ship (local.my_ship)
   result:        OK
 ```
 
-1. Read the warnings. The usual fixes are `scale` (the model wasn't in metres) and `bow_axis` (the
-   ship sails backwards).
+1. Read the warnings. The usual fix is `scale` (the model wasn't in metres).
 2. Edit `dynamics.cfg`. Put in the real draft if you know it, and add an engine and rudder: without a
    [`[propulsion]`](#engines-propulsionname) section she only drifts.
 3. Check again: `marisim-vessel check ~/.local/share/marisim/vessels/my_ship`
@@ -89,7 +99,7 @@ category="tug"
 [model]
 visual="model/tug.glb"
 scale=1.0                     ; model units to metres
-bow_axis="+z"                 ; model axis the bow points along: +x, -x, +z or -z
+bow_axis="+z"                 ; where the bow points: +z is Blender's Front view, or -z, +x, -x
 ; deck_height=4.2             ; where the hull ends, above the keel; detected if left out
 
 [views]                       ; only needed without the matching points in the model
@@ -189,7 +199,7 @@ Set these up by naming objects in Blender. Names ignore upper and lower case.
 | `walk_collision` (any ending) | Mesh | What people walk on and bump into. Never drawn. |
 
 For an empty, use *Add > Empty > Plain Axes*. Its local **+Y** axis must point where the person
-looks, which is usually the bow. Without `camera_bridge` the bridge is guessed at three quarters of
+looks. A new empty looks toward the stern, so to look ahead turn it half round: *R*, *Z*, *180*. Without `camera_bridge` the bridge is guessed at three quarters of
 the model's height, a quarter length aft.
 
 ### The hull
@@ -218,7 +228,7 @@ thin plating and faces that point the wrong way don't disappear from one side.
 
 | What you see | Cause and fix |
 | --- | --- |
-| The ship sails backwards or sideways | Set `bow_axis`. |
+| The ship sails backwards or sideways | Turn her in Blender so that [Front view shows the bow](#which-way-she-faces), or set `bow_axis`. If `vessel.cfg` has a `bow_axis` line you didn't choose, delete it. |
 | "hull length ... looks wrong" | The model isn't in metres. Set `scale`. |
 | "this loading capsizes" | Lower `centre_of_gravity`, or remove it to have it estimated. |
 | Rolls slowly and heavily | GM is small. Lower `centre_of_gravity`. |

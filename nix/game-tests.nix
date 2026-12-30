@@ -89,6 +89,7 @@ let
 
   quick = {
     native_smoke = script "native_smoke";
+    vessel_orientation = script "vessel_orientation";
     ship_cameras = script "ship_cameras";
     slice_headless = script "slice_headless";
     vessel_check = test "vessel_check" ''

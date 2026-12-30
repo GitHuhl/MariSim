@@ -123,7 +123,7 @@ MeshHullResult hull_from_triangles(const std::vector<Vec3> &triangles, const Mes
 	bounds_of(model, mlo, mhi);
 	r.model_height = mhi.y - mlo.y;
 
-	// Length axis and bow. Candidate: the longer horizontal axis, bow at its + end.
+	// Length axis and bow (see the header). Candidate: the longer horizontal axis, bow at its + end.
 	BowAxis bow = opt.bow;
 	if (bow == BowAxis::Auto) {
 		bow = (mhi.x - mlo.x) > (mhi.z - mlo.z) ? BowAxis::PlusX : BowAxis::PlusZ;
@@ -137,11 +137,15 @@ MeshHullResult hull_from_triangles(const std::vector<Vec3> &triangles, const Mes
 		const double y = lo.y + 0.15 * (hi.y - lo.y);
 		const double w_bow = end_width(rc, lo, hi, y, true); // candidate bow is now at -Z
 		const double w_stern = end_width(rc, lo, hi, y, false);
-		// The bow is the finer end. Too close to call: keep the + end (glTF's "asset faces +Z").
-		if (std::abs(w_bow - w_stern) < 0.05 * std::max(w_bow, w_stern)) {
-			r.bow_guessed = true;
-		} else if (w_bow > w_stern) {
-			bow = bow == BowAxis::PlusX ? BowAxis::MinusX : BowAxis::MinusZ;
+		const bool along_x = bow == BowAxis::PlusX;
+		if (std::abs(w_bow - w_stern) >= 0.05 * std::max(w_bow, w_stern)) {
+			r.finer_end = w_bow < w_stern ? bow : (along_x ? BowAxis::MinusX : BowAxis::MinusZ);
+		}
+		if (along_x) {
+			r.bow_guessed = r.finer_end == BowAxis::Auto;
+			if (!r.bow_guessed) {
+				bow = r.finer_end;
+			}
 		}
 	}
 	r.bow = bow;

@@ -468,6 +468,12 @@ void test_hull_from_mesh() {
 	const MeshHullResult ro = hull_from_triangles(tris, keep);
 	check(ro.ok && ro.lofted, "open physics_hull falls back to lofting");
 
+	// Lying along Z, the bow is at +Z (Blender's Front view) whichever end is finer.
+	const MeshHullResult rf = hull_from_triangles(game_model(ship, shape.depth, M_PI, {}, true, true), opt);
+	check(rf.ok && rf.bow == BowAxis::PlusZ && rf.finer_end == BowAxis::PlusZ && !rf.bow_guessed, "fine bow at +Z: bow at +Z");
+	const MeshHullResult rs = hull_from_triangles(game_model(ship, shape.depth, 0.0, {}, true, true), opt);
+	check(rs.ok && rs.bow == BowAxis::PlusZ && rs.finer_end == BowAxis::MinusZ && !rs.bow_guessed, "fine stern at -Z: bow still at +Z");
+
 	// Symmetric box along X: ends can't be told apart -> + end kept, flagged as a guess.
 	const HullMesh box = make_box_hull(L, B, D);
 	const MeshHullResult rb = hull_from_triangles(game_model(box, D, 0.5 * M_PI, {}, true, false), opt);
