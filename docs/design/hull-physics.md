@@ -39,7 +39,7 @@ Checked against theory in the unit tests:
 | Same motion 100 km from the origin | Within 1e-9 m |
 | Repeated runs | Bit-identical |
 
-Cost: 0.85 ms per step for a 610-triangle ship, including the sea.
+Cost: about 0.9 ms per step for a 610-triangle ship, including the sea.
 
 ### Waves carrying a ship along
 
