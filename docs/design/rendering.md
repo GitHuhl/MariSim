@@ -69,7 +69,7 @@ What changed it:
 - **Wake mask and distant-wave map take turns.** Each is 2048², and each is now drawn every other frame.
 
 Two loops could spiral, with a slow frame causing more work for the next. Physics catches up at most
-0.1 s per frame; after that the simulation runs slower than real time and stays repeatable. The
+0.1 s per frame, and fast-forward may use half of the time at most; after that the simulation runs slower than real time and stays repeatable. The
 followed ship's own waves take one step per frame, as long as the frame was (at most 0.1 s). They
 used to take one per 1/60 s, up to six a frame, which hit harbours hardest: near a coast a step does
 its Fourier transforms for four water depths, and costs about 2.3 times as much as at sea. Low also

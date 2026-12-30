@@ -39,6 +39,15 @@ public:
 	// Runs whole steps for `elapsed` seconds. Optional callables take dt and run before / after
 	// every step; max_steps 0 = no limit.
 	int advance(double elapsed, const godot::Callable &before_step, const godot::Callable &after_step, int max_steps);
+	// One frame of the game that took `real` seconds, at `speed` (0: paused, 1: real time). Faster
+	// than real time it runs slower than asked when the computer can't keep up smoothly
+	// (physics/pacer.h); get_speed_reached() is what it manages. speed_limited false: never slower.
+	int run_frame(double real, const godot::Callable &before_step, const godot::Callable &after_step);
+	void set_speed(double speed);
+	double get_speed() const;
+	void set_speed_limited(bool limited);
+	bool is_speed_limited() const;
+	double get_speed_reached() const;
 	void step();
 	double get_time() const; // the last step's; draw at get_render_time()
 	double get_render_time() const; // the moment get_body_transform() shows; waves, wakes and sky too

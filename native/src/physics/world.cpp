@@ -2,6 +2,7 @@
 
 #include "shallow.h"
 
+#include <chrono>
 #include <algorithm>
 #include <cmath>
 
@@ -603,6 +604,14 @@ int World::advance(double elapsed, int max_steps, const StepCallback &before, co
 		accumulator = std::fmod(accumulator, dt);
 	}
 	alpha = accumulator / dt;
+	return n;
+}
+
+int World::run_frame(double real, const StepCallback &before, const StepCallback &after) {
+	const double elapsed = pace.frame(real, dt);
+	const auto start = std::chrono::steady_clock::now();
+	const int n = advance(elapsed, 0, before, after);
+	pace.ran(n, std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
 	return n;
 }
 

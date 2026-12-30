@@ -40,7 +40,7 @@ func _process(_delta : float) -> void:
 		_check(sky.available, "sky dataset loaded (%s)" % sky.error)
 		if not sky.available: return _finish()
 		_check(scene._environment().sky.sky_material is ShaderMaterial, "sky shader replaces the panorama")
-		sky.set_time_speed(0.0)
+		scene.time_scale = 0.0
 		sky.set_latitude(50.0)
 		sky.set_longitude(0.0)
 		scene.hud.visible = true

@@ -75,6 +75,14 @@ void SimWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_fixed_dt"), &SimWorld::get_fixed_dt);
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "fixed_dt"), "set_fixed_dt", "get_fixed_dt");
 	ClassDB::bind_method(D_METHOD("advance", "elapsed", "before_step", "after_step", "max_steps"), &SimWorld::advance, DEFVAL(Callable()), DEFVAL(Callable()), DEFVAL(32));
+	ClassDB::bind_method(D_METHOD("run_frame", "real", "before_step", "after_step"), &SimWorld::run_frame, DEFVAL(Callable()), DEFVAL(Callable()));
+	ClassDB::bind_method(D_METHOD("set_speed", "speed"), &SimWorld::set_speed);
+	ClassDB::bind_method(D_METHOD("get_speed"), &SimWorld::get_speed);
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "speed"), "set_speed", "get_speed");
+	ClassDB::bind_method(D_METHOD("set_speed_limited", "limited"), &SimWorld::set_speed_limited);
+	ClassDB::bind_method(D_METHOD("is_speed_limited"), &SimWorld::is_speed_limited);
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "speed_limited"), "set_speed_limited", "is_speed_limited");
+	ClassDB::bind_method(D_METHOD("get_speed_reached"), &SimWorld::get_speed_reached);
 	ClassDB::bind_method(D_METHOD("step"), &SimWorld::step);
 	ClassDB::bind_method(D_METHOD("get_time"), &SimWorld::get_time);
 	ClassDB::bind_method(D_METHOD("get_render_time"), &SimWorld::get_render_time);
@@ -153,15 +161,43 @@ double SimWorld::get_fixed_dt() const {
 	return world.fixed_dt();
 }
 
+namespace {
+
+ph::World::StepCallback step_callback(const Callable &c) {
+	if (!c.is_valid()) {
+		return {};
+	}
+	return [&c](double dt) { c.call(dt); };
+}
+
+} // namespace
+
 int SimWorld::advance(double elapsed, const Callable &before_step, const Callable &after_step, int max_steps) {
-	ph::World::StepCallback before, after;
-	if (before_step.is_valid()) {
-		before = [&](double dt) { before_step.call(dt); };
-	}
-	if (after_step.is_valid()) {
-		after = [&](double dt) { after_step.call(dt); };
-	}
-	return world.advance(elapsed, max_steps, before, after);
+	return world.advance(elapsed, max_steps, step_callback(before_step), step_callback(after_step));
+}
+
+int SimWorld::run_frame(double real, const Callable &before_step, const Callable &after_step) {
+	return world.run_frame(real, step_callback(before_step), step_callback(after_step));
+}
+
+void SimWorld::set_speed(double speed) {
+	world.pace.set_speed(speed);
+}
+
+double SimWorld::get_speed() const {
+	return world.pace.speed();
+}
+
+void SimWorld::set_speed_limited(bool limited) {
+	world.pace.limited = limited;
+}
+
+bool SimWorld::is_speed_limited() const {
+	return world.pace.limited;
+}
+
+double SimWorld::get_speed_reached() const {
+	return world.pace.reached();
 }
 
 void SimWorld::step() {

@@ -79,7 +79,9 @@ var wave_time := -1.0
 var origin_offset := [0.0, 0.0]
 var time := 0.0
 var next_update_time := 0.0
-var _since_update : PackedFloat64Array # per cascade, s since its last update (physics clock only)
+var _since_update : PackedFloat64Array # per cascade, s of wave time since its last update (physics clock only)
+var _drawn_time := -1.0 # wave_time in the last frame
+var _spray_time := 0.0 # what the whitecap spray's shaders run on
 
 var displacement_maps := Texture2DArrayRD.new()
 var normal_maps := Texture2DArrayRD.new()
@@ -117,8 +119,13 @@ func _build_horizon() -> void:
 
 func _process(delta : float) -> void:
 	if wave_time >= 0.0:
-		_update_driven(delta)
+		# Foam and spray age with the waves, which may be paused or fast-forwarded.
+		var waves_moved := maxf(0.0, wave_time - _drawn_time) if _drawn_time >= 0.0 else delta
+		_drawn_time = wave_time
+		_run_spray(waves_moved, delta)
+		_update_driven(delta, waves_moved)
 		return
+	_run_spray(delta, delta)
 	# Update waves once every 1.0/updates_per_second.
 	if updates_per_second == 0 or time >= next_update_time:
 		var target_update_delta := 1.0 / (updates_per_second + 1e-10)
@@ -128,7 +135,7 @@ func _process(delta : float) -> void:
 	time += delta
 
 # Physics clock: this frame shows the sea at wave_time, all displacing cascades together.
-func _update_driven(delta : float) -> void:
+func _update_driven(delta : float, waves_moved : float) -> void:
 	if wave_generator == null: _setup_wave_generator()
 	var ripples_due := updates_per_second == 0 or time >= next_update_time
 	if ripples_due and updates_per_second > 0:
@@ -142,13 +149,20 @@ func _update_driven(delta : float) -> void:
 	var elapsed : PackedFloat64Array
 	for i in parameters.size():
 		var params := parameters[i]
-		_since_update[i] += delta
+		_since_update[i] += waves_moved
 		if params.displacement_scale == 0.0 and not ripples_due and not params.should_generate_spectrum: continue
 		params.time = params.time_offset + wave_time
 		due.append(i)
 		elapsed.append(_since_update[i])
 		_since_update[i] = 0.0
 	wave_generator.update_now(parameters, due, elapsed)
+
+# The whitecap spray: particles emitted and animated on the waves' own clock.
+func _run_spray(elapsed : float, delta : float) -> void:
+	_spray_time += elapsed
+	RenderingServer.global_shader_parameter_set(&'sea_time', _spray_time)
+	var emitter := get_node_or_null(^'WaterSprayEmitter') as GPUParticles3D
+	if emitter != null and delta > 0.0: emitter.speed_scale = elapsed / delta
 
 func _setup_wave_generator() -> void:
 	if parameters.size() <= 0: return

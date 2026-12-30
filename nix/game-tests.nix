@@ -122,6 +122,7 @@ let
     # A frame rate that isn't a multiple of the physics rate, on purpose.
     surface_sync = test "surface_sync"
       "gd --fixed-fps 48 --resolution 640x360 res://tests/surface_sync.tscn";
+    time_speed = scene "time_speed";
   };
 
   # Not here: the sky scene, which needs the 103 MB sky dataset (marisim-smoke runs it).

@@ -1,6 +1,6 @@
 class_name SettingsPanel extends CanvasLayer
 ## In-game settings (F1): lighting and anti-aliasing (kept in user://settings.cfg), weather
-## (sea state preset, wind, wave height, swell, visibility), the sky (time, date, latitude, air
+## (sea state preset, wind, wave height, swell, visibility), how fast time runs, the sky (time, date, latitude, air
 ## clarity, exposure; SkySystem) and, where the scene offers it, a vessel to sail. Graphics and
 ## weather go out as signals for the scene to apply; the sky is set directly.
 ##
@@ -13,6 +13,7 @@ signal aa_changed(aa : GraphicsQuality.AA)
 signal scale_changed(scale : float) ## 0: automatic
 signal weather_changed
 signal vessel_chosen(path : String)
+signal speed_changed(speed : float) ## of time, for ships, sea and sky; 0: paused
 
 const CONFIG := "user://settings.cfg"
 const WEATHER_DELAY := 0.3 ## s after the last slider move before the sea is rebuilt
@@ -57,7 +58,7 @@ static func load_value(section : String, key : String, default : Variant) -> Var
 	return c.get_value(section, key, default)
 
 # --- UI --------------------------------------------------------------------------------------
-func setup(w : Weather, sky_system : SkySystem, lighting : GraphicsQuality.Level, aa : GraphicsQuality.AA, vessel_paths := PackedStringArray(), vessel_names := PackedStringArray(), current_vessel := "") -> void:
+func setup(w : Weather, sky_system : SkySystem, lighting : GraphicsQuality.Level, aa : GraphicsQuality.AA, vessel_paths := PackedStringArray(), vessel_names := PackedStringArray(), current_vessel := "", speed := 1.0) -> void:
 	weather = w
 	sky = sky_system
 	_vessel_paths = vessel_paths
@@ -130,6 +131,10 @@ func setup(w : Weather, sky_system : SkySystem, lighting : GraphicsQuality.Level
 	box.add_child(_hs)
 	_sync_weather_controls()
 
+	_title(box, "Time")
+	var speeds := _option(box, "Speed", SPEED_NAMES, maxi(0, SPEEDS.find(speed)))
+	speeds.item_selected.connect(func(i): speed_changed.emit(SPEEDS[i]))
+
 	_sky_section(box)
 
 	if not vessel_paths.is_empty():
@@ -146,8 +151,8 @@ func show_wave_height(hs : float) -> void:
 
 const MONTHS := ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 const MONTH_START := [1, 32, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335]
-const SPEEDS := [0.0, 1.0, 10.0, 60.0, 600.0]
-const SPEED_NAMES := ["Paused", "Real time", "10x", "60x (1 h per min)", "600x"]
+const SPEEDS := [0.0, 1.0, 2.0, 5.0, 10.0]
+const SPEED_NAMES := ["Paused", "Real time", "2x", "5x", "10x"]
 
 # Sky (SkySystem, the Prague sky model): applied immediately, it re-bakes in the background.
 func _sky_section(box : VBoxContainer) -> void:
@@ -164,8 +169,6 @@ func _sky_section(box : VBoxContainer) -> void:
 	model.item_selected.connect(func(i): sky.set_enabled(i == 0))
 	_sky_slider(box, "Local time", 0.0, 24.0, 0.05, sky.current_time(),
 			func(v): return "%02d:%02d" % [int(v) % 24, int(fmod(v, 1.0) * 60.0)], func(v): sky.set_time_of_day(v))
-	var speed := _option(box, "Time speed", SPEED_NAMES, maxi(0, SPEEDS.find(sky.time_speed)))
-	speed.item_selected.connect(func(i): sky.set_time_speed(SPEEDS[i]))
 	_sky_slider(box, "Date", 1.0, 365.0, 1.0, sky.current_day(), _date_text, func(v): sky.set_day_of_year(int(v)))
 	_sky_slider(box, "Year", 1900.0, 2100.0, 1.0, sky.current_year(), func(v): return "%d" % int(v), func(v): sky.set_year(int(v)))
 	_sky_slider(box, "Latitude", -80.0, 80.0, 0.5, sky.latitude,

@@ -17,6 +17,7 @@ func _ready() -> void:
 	slice.autopilot = true
 	slice.ship_waves_enabled = false
 	slice.time_scale = 300.0
+	slice.limit_speed = false
 	add_child(slice)
 
 func _process(_delta : float) -> void:
