@@ -18,7 +18,14 @@ class_name ShipScene extends Node3D
 ## _take_over(), _ship_key(event).
 
 @export var ship_waves_enabled := true ## the eWave grid (heavy on software rendering)
-@export var time_scale := 1.0 ## simulated seconds per real second
+## Simulated seconds per real second, for the ships, sea and sky alike (0: paused). Above 1 it is
+## held to what this computer manages smoothly, unless `limit_speed` is off (tests).
+@export var time_scale := 1.0:
+	set(value): sim.speed = value
+	get: return sim.speed
+@export var limit_speed := true:
+	set(value): sim.speed_limited = value
+	get: return sim.speed_limited
 
 @onready var main := $Main
 @onready var water := $Main/Water
@@ -105,7 +112,7 @@ func _begin_ship(obstacles : WakeObstacles = null, vessel_paths := PackedStringA
 	add_child(spray)
 	for n in [wake, far, spray]: GraphicsQuality.exclude_from_gi(n)
 	add_child(settings)
-	settings.setup(weather, sky, graphics, aa, vessel_paths, vessel_names, current_vessel)
+	settings.setup(weather, sky, graphics, aa, vessel_paths, vessel_names, current_vessel, time_scale)
 	var com : PackedFloat64Array = sim.get_body_state(ship_id).centre_of_mass
 	settings.show_wave_height(Weather.measure_hs(sim, com[0], com[2]))
 	settings.lighting_changed.connect(func(level):
@@ -119,6 +126,7 @@ func _begin_ship(obstacles : WakeObstacles = null, vessel_paths := PackedStringA
 		GraphicsQuality.apply_scale(get_viewport(), graphics, render_scale))
 	settings.weather_changed.connect(apply_weather)
 	settings.vessel_chosen.connect(_vessel_chosen)
+	settings.speed_changed.connect(func(speed): time_scale = speed)
 
 ## Put `graphics`, `aa` and `render_scale` into effect.
 func apply_graphics() -> void:
@@ -133,15 +141,18 @@ func _environment() -> Environment:
 	return main.get_node("Environment").environment
 
 # --- simulation loop -------------------------------------------------------------------------
-## Longest frame (s) the physics catches up on; beyond it the sim runs slower than real time
-## instead of piling up steps (each catch-up frame would be slower still: a death spiral).
-const MAX_FRAME := 0.1
-
 func _process(delta : float) -> void:
 	if ship_id < 0: return
-	sim.advance(minf(delta, MAX_FRAME) * time_scale, _controls, Callable(), 0)
+	# One clock for everything. It falls behind real time when frames are slow, instead of piling
+	# up steps (each catch-up frame would be slower still: a death spiral). See physics/pacer.h.
+	var fast_forward := ship_waves_enabled and time_scale > 1.0
+	sim.run_frame(delta, _controls, _after_fast_step if fast_forward else Callable())
 	if ship_waves_enabled: ship_waves.update()
 	sync_visuals()
+
+# Fast-forward runs more physics per frame than one ship-wave step may cover.
+func _after_fast_step(_dt : float) -> void:
+	ship_waves.keep_up()
 
 ## Every physics step, before it: an autopilot gives its orders here.
 func _controls(_dt : float) -> void:
@@ -196,6 +207,7 @@ func _hud() -> void:
 		"heading_deg": rad_to_deg(atan2(fwd.x, -fwd.z)),
 		"view": ["Orbit", "Helm", "On foot"][cams.mode],
 		"time": sky.clock_text() if sky.available and sky.enabled else "",
+		"time speed": _time_speed_text(),
 		"aux": _aux_text(st),
 		"graphics": "%s   F1: settings" % GraphicsQuality.name_of(graphics),
 		"controls": cams.mode != ShipCameras.Mode.WALK, # the mouse looks around there
@@ -236,6 +248,14 @@ func _ship_key(event : InputEventKey) -> void:
 			sim.nudge_body_helm(ship_id, 0.2 if event.physical_keycode == KEY_D else -0.2)
 		KEY_SPACE:
 			_stop_all()
+
+# How fast time runs, when that isn't real time.
+func _time_speed_text() -> String:
+	if time_scale == 0.0: return "Paused"
+	var wanted := String.num(time_scale).trim_suffix(".0")
+	var reached := sim.get_speed_reached()
+	if reached < 0.95 * time_scale: return "%.1fx (of %sx)" % [reached, wanted]
+	return "" if time_scale == 1.0 else "%sx" % wanted
 
 # Water under the keel when it's shoal.
 func _aux_text(st : Dictionary) -> String:

@@ -25,6 +25,7 @@ group_uniforms cascade_data;
 uniform vec4 map_scales[MAX_CASCADES];               // Scales for displacement/normal maps. Packed: [uv scale, displacement scale, normal scale]
 uniform vec4 map_offsets[MAX_CASCADES];              // Floating-origin UV offset per cascade (xy), already wrapped to [0, 1).
 global uniform uint num_cascades;
+global uniform float sea_time;                       // The clock the waves run on, so spray pauses and speeds up with them.
 global uniform sampler2DArray displacements;         // Each layer represents one wave cascade.
 global uniform sampler2DArray normals : hint_normal; // Each layer represents one wave cascade.
 
@@ -46,7 +47,7 @@ void set_scale(inout mat4 transform, in vec3 scale) {
 void start() {
 	if (RESTART_POSITION) {
 		uint t = uint(sqrt(float(num_particles)));
-		vec3 rand = hash32(uvec2(NUMBER, 1U) + uint(TIME) + RANDOM_SEED);
+		vec3 rand = hash32(uvec2(NUMBER, 1U) + uint(sea_time) + RANDOM_SEED);
 
 		// These are the coords of the (roughly) equally-distributed particles within the
 		// emitter's box (in local space).
@@ -57,7 +58,7 @@ void start() {
 		CUSTOM.z = rand.x;
 		PARTICLE_LIFETIME = lifetime - lifetime*lifetime_randomness*rand.y;
 		START_POS = POSITION;
-		START_TIME = TIME + rand.z*(LIFETIME - PARTICLE_LIFETIME);
+		START_TIME = sea_time + rand.z*(LIFETIME - PARTICLE_LIFETIME);
 
 		HAS_STARTED = 0.0;
 		POSITION = vec3(0,-1e10,0); // idk if this is needed.
@@ -73,9 +74,9 @@ float exp_impulse(float x, float k) {
 }
 
 void process() {
-	if (TIME > START_TIME + PARTICLE_LIFETIME) {
+	if (sea_time > START_TIME + PARTICLE_LIFETIME) {
 		ACTIVE = false;
-	} else if (TIME >= START_TIME) {
+	} else if (sea_time >= START_TIME) {
 		if (HAS_STARTED == 0.0) { // Particle has just started according to its start time.
 			// --- PARTICLE INITIALIZATION ---
 			// Read foam and normal information from normal maps.
@@ -97,7 +98,7 @@ void process() {
 		}
 
 		if (ACTIVE) {
-			float t = (TIME - START_TIME) / PARTICLE_LIFETIME;
+			float t = (sea_time - START_TIME) / PARTICLE_LIFETIME;
 			CUSTOM.a = exp_impulse(t, 10.0); // For use in mesh shader (`sea_spray.gdshader`)
 
 			// --- PARTICLE POSITION SHAPING ---

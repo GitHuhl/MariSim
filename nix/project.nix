@@ -152,6 +152,9 @@ let
       echo ">> drawn sea vs physics sea: same moment at 48 fps, same height near, far and over a beach"
       gd --resolution 640x360 --fixed-fps 48 res://tests/surface_sync.tscn 2>&1 | tee -a "$log"
 
+      echo ">> the speed of time: ship, sea and sky together at 1x, 10x and paused"
+      gd --resolution 640x360 --fixed-fps 30 res://tests/time_speed.tscn 2>&1 | tee -a "$log"
+
       echo ">> hull scene: ship on physics-driven waves, 7700 km from the origin -> $out/hull"
       mkdir -p "$out/hull"
       gd --resolution 1280x720 --fixed-fps 30 --quit-after 1000 \

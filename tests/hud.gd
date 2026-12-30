@@ -146,6 +146,7 @@ func _open(what : PackedScene, vessel := "") -> void:
 	scene = what.instantiate()
 	if not vessel.is_empty(): scene.vessel = vessel
 	scene.ship_waves_enabled = false
+	scene.limit_speed = false
 	add_child(scene)
 	await _frames(3)
 

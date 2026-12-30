@@ -53,7 +53,7 @@ Lessons worth keeping:
   in, which is a real effect (Rabaud and Moisy).
 - Sharp hull ends matter: a smooth round source makes almost no waves at low speed.
 - The wave solver must see the hull move at every wave step. To fast-forward, alternate physics and
-  wave steps. Steps of 1/15 s are still short enough at 4.5 m/s: the angle and wavelength hold.
+  wave steps (`ShipWaves.keep_up()` after each physics step does). Steps of 1/15 s are still short enough at 4.5 m/s: the angle and wavelength hold.
 - The angle is measured by fitting a line through the crest ridge. The fit drops points far off the
   line, because rings left from starting up used to pull it away.
 

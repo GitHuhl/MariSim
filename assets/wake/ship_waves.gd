@@ -14,7 +14,7 @@ class_name ShipWaves extends Node
 ## update() takes one wave step, however long the frame was: a step is ~20 passes over the grid
 ## (~40 near a coast), and a slow graphics card that had to catch up with several would only
 ## make the next frame slower. The solver is exact for any step length; what a longer step loses
-## is the hull's poses in between. When fast-forwarding, call it after every step_dt of physics.
+## is the hull's poses in between. When fast-forwarding, call keep_up() after every physics step.
 
 const WATER_MAT := preload('res://assets/water/mat_water.tres')
 
@@ -33,6 +33,7 @@ var waves := WakeWaves.new()
 var bodies := {} # id -> time first tracked
 var focus := -1
 var steps_done := 0 # step_dts since the sim's time 0
+var time_run := 0.0 # s the waves themselves have run
 var _obstacles : WakeObstacles
 var _levels := PackedFloat64Array()
 
@@ -81,8 +82,15 @@ func update() -> void:
 	var origin := sim.get_origin()
 	WATER_MAT.set_shader_parameter(&'ship_waves_rect', waves.render_rect(origin[0], origin[2]))
 
+## Take a wave step if `longest_step` is due already, before the frame's physics is finished.
+func keep_up() -> void:
+	if sim == null or int(floor(sim.get_time() / step_dt)) - steps_done < longest_step: return
+	_step(longest_step * step_dt)
+	steps_done += longest_step
+
 func _step(dt : float) -> void:
 	waves.dt = dt
+	time_run += dt
 	if focus >= 0:
 		# Centre the grid behind the ship, where its wake is.
 		var s := sim.get_body_state(focus)

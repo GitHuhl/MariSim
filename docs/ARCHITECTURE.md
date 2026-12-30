@@ -50,10 +50,12 @@ An arrow means "uses".
 
 `ShipScene._process()` runs this loop:
 
-1. Pass the frame's real time, at most 0.1 s, to `SimWorld.advance()`. A slow computer makes the
-   simulation run slower than real time instead of piling up work.
-2. `advance()` runs the whole physics steps (1/120 s) that fit. Before each it calls back to let
-   the autopilot give its orders. The ship-wave grid then takes one step for the whole frame.
+1. Pass the frame's real time to `SimWorld.run_frame()`. It counts at most 0.1 s, so a slow computer
+   makes the simulation run slower than real time instead of piling up work, and scales it by the
+   [time speed](design/hull-physics.md#time-speed).
+2. `run_frame()` runs the whole physics steps (1/120 s) that fit. Before each it calls back to let
+   the autopilot give its orders. The ship-wave grid then takes one step for the whole frame, or
+   one per 0.1 s simulated in fast-forward.
 3. Draw everything at one moment, `SimWorld.get_render_time()`: the water, sky, ship, wake, spray and
    distant waves.
 4. Update the camera and the on-screen controls.

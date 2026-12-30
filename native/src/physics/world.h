@@ -15,6 +15,7 @@
 #include "hydro.h"
 #include "mmg.h"
 #include "orders.h"
+#include "pacer.h"
 #include "thrusters.h"
 #include "spray.h"
 #include "turbulence_source.h"
@@ -184,6 +185,10 @@ public:
 	// (orders to the ships; things that follow the physics). Returns the number of steps run.
 	using StepCallback = std::function<void(double dt)>;
 	int advance(double elapsed, int max_steps = 32, const StepCallback &before = {}, const StepCallback &after = {});
+	// One frame of the game that took `real` seconds: advance() at the speed of `pace`, the game's
+	// one speed control, which slows down when the steps (callbacks included) cost too much.
+	int run_frame(double real, const StepCallback &before = {}, const StepCallback &after = {});
+	Pacer pace;
 	// The one moment everything is drawn at: poses are interpolated by interpolation_alpha()
 	// between the last two steps, which is the state at render_time(). Waves, spray and wakes
 	// must be drawn at render_time() too, never at time(). After advance() it lags time() by up

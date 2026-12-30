@@ -19,6 +19,7 @@ What the program offers players, ship makers and developers. How realistic the s
 | Outside, bridge and on-foot views | Working | Switch with 1, 2 and 3 | |
 | Top bar and settings panel | Working | Graphics, weather, sky and ship choice | |
 | Slow computers | Working | The simulation slows down instead of stalling | |
+| Time speed | Working | Paused to 10x, one speed for ships, sea and sky; held to what the computer manages smoothly | |
 | Mooring lines and tugs by hand | Partial | L lets go the lines | Making lines fast, and ordering the tugs |
 | On-screen wheel and throttles | Working | A wheel, a lever per engine or pod and a slider per thruster, whatever the ship has. Tab hides them. | |
 | Multiplayer | Planned | None | Not currently being worked on. A polished single-player game comes first. |
