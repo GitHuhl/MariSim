@@ -19,6 +19,12 @@ code builds the same waves again:
 - **Long waves only.** Waves of 4 m and longer are kept, which is 99.7 % of the wave energy. They
   are transformed onto a small periodic grid every physics step and sampled with Catmull-Rom
   interpolation (0.12 % RMS error).
+- **Direction.** Waves run the way the wind blows. The transform sums exp(+i k·x), so each wave turns
+  with exp(−iωt), in `spectrum_modulate.glsl` and `wave_field.cpp` alike.
+- **Below the surface.** Hulls also need the waves' pressure and vertical motion at depth, which fade
+  as linear wave theory says: short waves first, and no vertical motion at the 20 m seabed. Each layer
+  is transformed again at 2, 5 and 12 m and at the seabed, on ever smaller grids, and interpolated
+  between. Within about 5 % of exact, relative to the size at the surface.
 - **Height at a point.** FFT waves also move water sideways, so the height at (x, z) is found by
   Newton iteration, with fixed-point steps where the surface nearly folds. Five iterations leave at
   most 0.014 mm.

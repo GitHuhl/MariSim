@@ -20,14 +20,6 @@ simulated time.
 `main.gd` turns the wind loop down, from +5 to −30 dB, as wind speed goes up. The ocean loop goes the
 right way.
 
-### Waves run against the wind
-
-*Seen. Fix held back until the drift problem is solved.*
-
-The sea travels upwind, about 180° wrong, in the picture and the physics alike. Turning it round alone
-would push a ship astern at full ahead in a gale, because
-[waves carry a ship along too fast](#waves-carry-a-ship-along-too-fast).
-
 ## Ships
 
 ### Ship files can run code
@@ -39,12 +31,12 @@ file is being read. MariSim reads these files for every ship it lists. **Only in
 from people you trust.** The proposed fix is a plain data format:
 [Features](features.md#user-vessels-and-environments).
 
-### Broken and duplicate ships disappear without a message
+### Broken and duplicate ships disappear from the list
 
 *Read.*
 
-A ship that fails to load is left out of the list. If two have the same `id`, the later one replaces
-the earlier. `marisim-vessel check` explains a broken ship. Nothing reports a duplicate.
+A ship that fails to load is left out of the list, and only the terminal says why. If two have the same
+`id`, the later one replaces the earlier, and nothing reports it.
 
 ### Listing ships loads every model
 
@@ -74,34 +66,15 @@ KVLCC2 turns in 2.86 lengths instead of about 3.3, and her zig-zag overshoot is 
 8°. The equations and coefficients were checked and the cause wasn't found.
 [Ship handling](../design/manoeuvring.md#checks) has the figures.
 
-### Waves carry a ship along too fast
-
-*Seen. Cause found, fix tried only in a test program.*
-
-With the engine stopped, and wind and the separate drift force switched off, waves carry the demo
-coaster along at 2.4 to 2.5 kn when they are 1.5 m high, and at 3.6 to 6.9 kn when they are 3.3 m high.
-
-Some drift is real. In regular waves of about the ship's own length, though, a stopped 60 m hull
-takes in all the wave energy passing over a width of about 70 m. She is 12 m wide, and theory for
-simple floating bodies puts the limit near 20 to 30 m at those lengths. The push is that energy
-divided by the wave speed. With damping switched off it disappears.
-
-There are two causes, both in `hydro.cpp`:
-
-- Wave pressure does not fade with depth, so short waves move the hull too much.
-- Damping is worked out against still water instead of the water moving in the wave.
-
-Correcting both in the test program cut the push by 70 to 76 % in those waves. In mixed seas it cut
-the drift by about a third to a half. How fast a real ship of this size drifts has not been checked.
-
 ## Building and sharing
 
 ### The vessel tool fails before the first import
 
 *Seen.*
 
-In a fresh clone, `marisim-vessel` prints a page of script errors ("VesselPack not declared") because
+In `nix-shell` in a fresh clone, `marisim-vessel` prints a page of script errors ("VesselPack not declared") because
 Godot hasn't scanned the project yet. Run `godot4 --path . --import` once first.
+`nix run .#vessel` doesn't have this problem.
 
 ### The sky dataset comes from Google Drive
 
@@ -116,5 +89,5 @@ panorama.
 
 *Read.*
 
-`addons/imgui-godot/` lacks its licence file (MIT, Patrick Dawson). The terms for passing on the sky
-dataset need checking with its authors.
+The MIT notice for the OTFFT algorithm (Takuya Okahisa) is missing: its website couldn't be reached. The
+terms for passing on the sky dataset need checking with its authors.

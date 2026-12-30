@@ -229,7 +229,7 @@ let
     '';
   };
 
-  # The game's own files (no tests, tools or C++ sources).
+  # The game's own files (no tests or C++ sources), and the tool that sets up user vessels.
   gameSource = lib.fileset.toSource {
     root = ../.;
     fileset = lib.fileset.unions [
@@ -240,6 +240,8 @@ let
       ../main.gd.uid
       ../main.tscn
       ../LICENSE
+      ../licenses
+      ../native/thirdparty/pragueskymodel/LICENSE.txt
       ../addons
       ../assets
       ../scenes
@@ -247,6 +249,7 @@ let
       ../harbours
       ../native/marisim.gdextension
       ../native/marisim.gdextension.uid
+      ../tools/vessel_tool.gd
     ];
   };
 
@@ -367,26 +370,24 @@ let
   };
 
   # marisim-vessel: vessel pack checker / initialiser (tools/vessel_tool.gd), headless.
-  vesselTool = pkgs.writeShellApplication {
+  # `nix run .#vessel` uses the packaged game; the one in the shell uses the checkout.
+  mkVesselTool = root: pkgs.writeShellApplication {
     name = "marisim-vessel";
-    runtimeInputs = [ godot pkgs.coreutils pkgs.git ];
+    runtimeInputs = [ godot pkgs.coreutils ];
     text = ''
-      root="''${MARISIM_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+      root="${root}"
       if [ ! -f "$root/project.godot" ]; then
-        echo "marisim-vessel: run inside the MariSim checkout (or set MARISIM_ROOT)" >&2; exit 2
+        echo "marisim-vessel: no MariSim project in '$root' (set MARISIM_ROOT)" >&2; exit 2
       fi
-      # Godot runs from the project directory: make path arguments absolute first.
-      args=()
-      for a in "$@"; do
-        if [ -e "$a" ] || [ -e "$(dirname -- "$a")" ] && [ "$a" != "''${a#*/}" ]; then
-          args+=("$(realpath -m -- "$a")")
-        else
-          args+=("$a")
-        fi
+      # Godot runs from the project directory: make the paths after the command absolute first.
+      args=("''${@:1:1}")
+      for a in "''${@:2}"; do
+        case "$a" in --*) args+=("$a") ;; *) args+=("$(realpath -m -- "$a")") ;; esac
       done
-      exec godot4 --headless --path "$root" -s res://tools/vessel_tool.gd -- "''${args[@]}"
+      exec godot4 --headless --no-header --path "$root" -s res://tools/vessel_tool.gd -- "''${args[@]}"
     '';
   };
+  vesselTool = mkVesselTool "${gameData}/share/marisim";
 
   smoke = mkSmoke true;
   smokeDev = mkSmoke false;
@@ -394,7 +395,7 @@ let
     packages = [
       godot
       smokeDev
-      vesselTool
+      (mkVesselTool "\${MARISIM_ROOT:-$PWD}")
       pkgs.scons
       pkgs.python3
       pkgs.clang-tools # clangd

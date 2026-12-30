@@ -8,7 +8,19 @@ There is no start screen yet, so you choose the scene when you start the game.
 | Open ocean | `nix run github:GitHuhl/MariSim -- ocean` | One ship at sea, any ship you have installed. For trying handling, seakeeping and weather. |
 | Ocean viewer | `godot4 --path .`, in a [built clone](BUILDING.md) | Only the water, with a free camera and its tuning panel. No ship. |
 
-Add `--vessels <folder>` (after `--`) to look for ships in another folder too. Without flakes, run
+To look for ships in another folder too, such as `~/my_ships`:
+
+```sh
+nix run github:GitHuhl/MariSim -- ocean --vessels ~/my_ships
+```
+
+Nix can keep using a version up to an hour old. To get the newest one, add `--refresh`:
+
+```sh
+nix run --refresh github:GitHuhl/MariSim -- ocean
+```
+
+The [Addon Maker's Guide](VESSELS.md) shows how to add your own ship. Without flakes, run
 `nix-build -A game` in a clone and start `./result/bin/marisim`, with the same options. From inside
 `nix-shell`, start a scene with `godot4 --path . res://scenes/harbour_slice.tscn` or
 `res://scenes/open_ocean.tscn`.
@@ -31,7 +43,7 @@ views, and move the same controls. While you walk, the keys pause and the contro
 | Ctrl + W/S | Starboard engine only (twin-screw ships) |
 | P | Autopilot on / off (harbour scene, on at the start) |
 | L | Let go the mooring lines (harbour scene) |
-| F5 | Restart (open-ocean scene) |
+| F5 | Restart, reading the ship's files again (open-ocean scene) |
 
 On ships with steerable pods the helm turns the pods and the levers drive them. If there is a stern
 thruster, Z and C swing the bow, so the stern thruster pushes the other way.

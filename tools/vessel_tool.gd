@@ -1,7 +1,7 @@
 extends SceneTree
 ## marisim-vessel: inspect and set up vessel packs (docs/VESSELS.md). Runs headless.
 ##
-##   marisim-vessel list                       packs found in the search paths
+##   marisim-vessel list [--vessels <dir>]     packs found in the search paths (and <dir>)
 ##   marisim-vessel check <pack-or-glb>...     plain-language report; exit 1 on errors
 ##   marisim-vessel init <model.glb> [<dir>]   make a pack from a bare model: copies it into
 ##                                             <dir> (default: your vessels folder) and writes
@@ -30,7 +30,7 @@ func _initialize() -> void:
 	quit(code)
 
 func _usage() -> String:
-	return """usage: marisim-vessel list | check <pack-or-glb>... | init <model.glb> [<dir>]
+	return """usage: marisim-vessel list [--vessels <dir>] | check <pack-or-glb>... | init <model.glb> [<dir>]
 search paths: %s""" % ", ".join(VesselPack.search_paths())
 
 func _init_pack(model : String, target : String) -> int:

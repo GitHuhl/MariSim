@@ -73,6 +73,7 @@ static func scan(dirs := search_paths()) -> Array[VesselPack]:
 		for sub in d.get_directories():
 			var pack := VesselPack.open(dir.path_join(sub))
 			if pack.load_pack(): by_id[pack.id] = pack
+			else: printerr("marisim: ship left out: %s\n  %s" % [pack.folder(), "\n  ".join(pack.errors)])
 	var out : Array[VesselPack] = []
 	for key in by_id: out.append(by_id[key])
 	return out
@@ -236,6 +237,8 @@ func _build_hull() -> bool:
 		"scale": float(vessel_cfg.get_value("model", "scale", 1.0)),
 		"bow": String(vessel_cfg.get_value("model", "bow_axis", "auto")),
 	}
+	var old_guess := _bow_was_guessed_by_old_version()
+	if old_guess: options.bow = "auto"
 	if vessel_cfg.has_section_key("model", "deck_height"): options["deck_y"] = float(vessel_cfg.get_value("model", "deck_height"))
 
 	collision_nodes.clear()
@@ -260,6 +263,13 @@ func _build_hull() -> bool:
 		if not hull.ok:
 			errors.append("could not build a physics hull: %s" % hull.error)
 			return false
+	if old_guess:
+		if hull.finer_end == "-z":
+			_turn_saved_loading()
+			warnings.append("vessel.cfg holds a wrong bow_axis guess from an older MariSim; using \"+z\" (Blender's Front view). Delete the bow_axis line and check centre_of_gravity in dynamics.cfg")
+		else: # not what the old version would have guessed: someone chose it
+			options.bow = "-z"
+			hull = SimWorld.hull_from_mesh(tris, options)
 	if hull.bow_guessed:
 		warnings.append("bow direction guessed (%s): set [model] bow_axis in vessel.cfg if the ship sails backwards" % hull.bow)
 	var scale : float = options.scale
@@ -267,6 +277,20 @@ func _build_hull() -> bool:
 	if hull.length < 2.0 or hull.length > 500.0:
 		warnings.append("hull length %.1f m looks wrong: is the model in metres? (set [model] scale)" % hull.length)
 	return true
+
+## Older versions took the finer end of the hull as the bow, and saved that in vessel.cfg with a
+## comment saying "(detected". For a ship from Blender with a full bow it's the wrong end.
+func _bow_was_guessed_by_old_version() -> bool:
+	if String(vessel_cfg.get_value("model", "bow_axis", "")).to_lower() != "-z": return false
+	for line in FileAccess.get_file_as_string(folder().path_join("vessel.cfg")).split("\n"):
+		if line.strip_edges().begins_with("bow_axis"): return line.contains("(detected")
+	return false
+
+## The centre of gravity saved with that guess was measured with the ship the wrong way round.
+func _turn_saved_loading() -> void:
+	if not dynamics_cfg.has_section_key("hydrostatics", "centre_of_gravity"): return
+	var c : Vector3 = dynamics_cfg.get_value("hydrostatics", "centre_of_gravity")
+	dynamics_cfg.set_value("hydrostatics", "centre_of_gravity", Vector3(-c.x, c.y, -c.z))
 
 func _build_loading() -> void:
 	var v : PackedVector3Array = hull.vertices
@@ -594,9 +618,9 @@ category=""           ; tug, ferry, cargo, tanker, yacht, workboat, ...
 [model]
 visual="%s"
 scale=1.0             ; model units -> metres
-bow_axis="%s"         ; model axis pointing to the bow: +x, -x, +z, -z (detected%s)
+bow_axis="%s"         ; where the bow points in the model: +z is Blender's Front view, or -z, +x, -x%s
 ; deck_height=%.2f    ; m above the keel where the hull ends (detected)
-""" % [id, display_name, model_rel, hull.bow, ", a guess" if hull.bow_guessed else "", hull.depth]
+""" % [id, display_name, model_rel, hull.bow, " (a guess)" if hull.bow_guessed else "", hull.depth]
 		if _write(dir.path_join("vessel.cfg"), t): written.append("vessel.cfg")
 	if not FileAccess.file_exists(dir.path_join("dynamics.cfg")):
 		var g : Vector3 = loading.gyration
@@ -611,6 +635,15 @@ draft=%.2f            ; m at design load (or give mass= in kg instead)
 centre_of_gravity=Vector3(%.2f, %.2f, %.2f)   ; m; estimated for GM %.2f m
 gyration=Vector3(%.2f, %.2f, %.2f)            ; m about pitch, yaw, roll axes (0.25 L, 0.26 L, 0.38 B)
 ; gm=%.2f             ; target GM (m) used when centre_of_gravity is omitted
+
+[propulsion.main]     ; one propeller; its size and speed are estimated from the ship's length
+type="propeller"
+; diameter=2.4        ; m
+; max_rpm=200
+
+[rudder.main]
+max_angle=35          ; degrees
+; area=6.0            ; m^2
 
 [wake]
 ; start_width=%.1f    ; m

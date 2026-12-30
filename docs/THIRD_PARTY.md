@@ -1,12 +1,15 @@
 # Third-party code and data
 
+MariSim itself is [AGPL-3.0-or-later](../LICENSE). The parts below came from elsewhere and keep their own
+licences. Their notices must stay in the repository and in every copy of the game.
+
 | Component | Where | Licence | Notes |
 | --- | --- | --- | --- |
-| [GodotOceanWaves](https://github.com/2Retr0/GodotOceanWaves), Ethan Truong | `main.*`, `assets/water/`, `assets/shaders/` | MIT ([`LICENSE`](../LICENSE)) | Ocean renderer. Changed, see below. [Original README](upstream/GodotOceanWaves-README.md). |
-| OTFFT DIT Stockham algorithm, Takuya Okahisa | FFT compute shaders | MIT | Came with GodotOceanWaves |
+| [GodotOceanWaves](https://github.com/2Retr0/GodotOceanWaves), Ethan Truong | `main.*`, `assets/water/`, `assets/shaders/` | MIT ([notice](../licenses/GodotOceanWaves.txt)) | Ocean renderer. Changed, see below. [Original README](upstream/GodotOceanWaves-README.md). |
+| OTFFT DIT Stockham algorithm, Takuya Okahisa | FFT compute shaders | MIT | Came with GodotOceanWaves. [Notice missing](trackers/known-problems.md#licences-to-settle-before-a-release). |
 | *Evening Road 01 (Pure Sky)*, Jarod Guest, Poly Haven | `assets/skybox.png` | CC0 | Came with GodotOceanWaves |
-| [Free-look camera](https://github.com/MarcPhi/godot-free-look-camera), Marc Nahr | `assets/player/camera.gd` | Credited in the file | Came with GodotOceanWaves |
-| [imgui-godot](https://github.com/pkdawson/imgui-godot), Patrick Dawson | `addons/imgui-godot/` | MIT | Came with GodotOceanWaves. [Licence file missing](trackers/known-problems.md#licences-to-settle-before-a-release). |
+| [Free-look camera](https://github.com/MarcPhi/godot-free-look-camera), Marc Nahr | `assets/player/camera.gd` | MIT ([notice](../licenses/godot-free-look-camera.txt)) | Came with GodotOceanWaves |
+| [imgui-godot](https://github.com/pkdawson/imgui-godot), Patrick Dawson | `addons/imgui-godot/` | MIT ([notice](../licenses/imgui-godot.txt)) | Came with GodotOceanWaves. Its libraries contain [Dear ImGui](https://github.com/ocornut/imgui), Omar Cornut, MIT ([notice](../licenses/dear-imgui.txt)). |
 | [Prague sky model](https://github.com/PetrVevoda/pragueskymodel), Charles University | `native/thirdparty/pragueskymodel/` | Apache-2.0 | Unmodified. [Details](../native/thirdparty/pragueskymodel/README.MariSim.md). A binary that contains it must carry the licence text. |
 | Prague sky dataset | Downloaded by Nix, not in git | From the authors | Check the terms before shipping it with a release |
 | Yale Bright Star Catalogue, 5th edition | `assets/sky/bsc5.txt` | Public domain | Converted from [YaleBrightStarCatalog](https://github.com/brettonw/YaleBrightStarCatalog) (MIT, Bretton Wade) |
@@ -47,6 +50,7 @@ Anything not listed is as imported. Record new changes here.
   surface is updated every frame, together. Without one, updates are spread over frames as before.
 - `spectrum_compute.glsl`: the random numbers belong to the wave instead of the texel, so all map sizes
   show the same waves. The 1024 map's waves are the same as before, moved by half a texel (4 cm).
+- `spectrum_modulate.glsl`: waves run toward `wind_direction`. Before, they ran the opposite way.
 - `water.gd`: the low mesh quality is generated, and `clipmap_low.obj` is gone. Its 4 to 8 m spacing
   drew the sea up to 0.2 m away from where ships float.
 - `wave_generator.gd`: the displacement texture can be read back, for the tests.

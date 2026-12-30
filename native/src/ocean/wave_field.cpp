@@ -33,14 +33,27 @@ void catmull_rom_derivative_weights(double t, double w[4]) {
 	w[3] = 1.5 * t2 - t;
 }
 
+// Linear wave theory over a flat seabed: what is left of a wave's pressure (as head) and
+// vertical motion `depth` m down.
+void depth_factors(double k, double depth, double seabed, double &head, double &rise) {
+	const double above_bed = std::max(0.0, seabed - depth);
+	if (k * seabed > 20.0) { // deep water, where cosh would overflow
+		head = rise = std::exp(-k * depth);
+		return;
+	}
+	head = std::cosh(k * above_bed) / std::cosh(k * seabed);
+	rise = std::sinh(k * above_bed) / std::sinh(k * seabed);
+}
+
 Vec3d add(const Vec3d &a, const Vec3d &b) {
 	return { a.x + b.x, a.y + b.y, a.z + b.z };
 }
 
 } // namespace
 
-bool CascadeField::init(const CascadeParams &params, int band, int grid) {
+bool CascadeField::init(const CascadeParams &params, int band, int grid, bool below_surface) {
 	bins.clear();
+	levels.clear();
 	nonzero_rows.clear();
 	const int n = params.map_size;
 	const bool valid = is_power_of_two(n) && params.tile_length_x > 0.0 && params.tile_length_y > 0.0 &&
@@ -81,7 +94,46 @@ bool CascadeField::init(const CascadeParams &params, int band, int grid) {
 			bins.push_back(b);
 		}
 	}
+	has_below = below_surface && p.displacement_scale != 0.0 && band > 0;
+	if (has_below) {
+		surface_rise.assign(size_t(m) * m, 0.0);
+		// The seabed is a level too: the waves feel it, and nothing lies deeper.
+		for (const double depth : { 2.0, 5.0, 12.0, 30.0 }) {
+			if (depth >= 0.75 * p.depth) {
+				break;
+			}
+			add_level(depth);
+		}
+		add_level(std::min(p.depth, 60.0));
+	}
 	return true;
+}
+
+void CascadeField::add_level(double depth) {
+	// Waves with k * depth > 2.2 have less than 11 % of their amplitude left: leave them out, so
+	// deeper levels fit on smaller grids.
+	const double shortest_tile = std::min(p.tile_length_x, p.tile_length_y);
+	const int band = std::clamp(int(2.2 / depth * shortest_tile / (2.0 * PI)), 1, band_limit);
+	DepthLevel l;
+	l.depth = depth;
+	// One node per Nyquist sample is enough here (about 1.5 % interpolation error).
+	l.m = std::min(m, std::max(8, next_power_of_two(2 * band + 1)));
+	l.fft.resize(l.m);
+	l.grid.assign(size_t(l.m) * l.m, Complex());
+	for (int row = -band; row <= band; ++row) {
+		l.nonzero_rows.push_back(wrap(row, l.m));
+	}
+	for (size_t i = 0; i < bins.size(); ++i) {
+		const Bin &b = bins[i];
+		if (std::abs(b.freq_row) > band || std::abs(b.freq_col) > band || (b.freq_row == 0 && b.freq_col == 0)) {
+			continue;
+		}
+		const double k = std::hypot(b.k_vec_x, b.k_vec_y);
+		double head, rise;
+		depth_factors(k, depth, p.depth, head, rise);
+		l.bins.push_back({ int(i), wrap(b.freq_row, l.m) * l.m + wrap(b.freq_col, l.m), head, rise });
+	}
+	levels.push_back(std::move(l));
 }
 
 void CascadeField::evaluate(double time) {
@@ -89,12 +141,15 @@ void CascadeField::evaluate(double time) {
 	std::fill(layer1.begin(), layer1.end(), Complex());
 	coeff0.resize(bins.size());
 	coeff1.resize(bins.size());
+	height_now.resize(has_below ? bins.size() : 0);
+	rise_now.resize(height_now.size());
 
 	// Same algebra and packing as spectrum_modulate.glsl, so the reference mode reproduces the
 	// GPU's leakage at Nyquist bins too.
 	for (size_t bi = 0; bi < bins.size(); ++bi) {
 		const Bin &b = bins[bi];
-		const double phase = b.omega * time;
+		// -omega t: with the transform's exp(+i k x) that makes h0(k) travel along +k.
+		const double phase = -b.omega * time;
 		const Complex mod(std::cos(phase), std::sin(phase));
 		const Complex h = cmul(b.h0.h0, mod) + cmul(b.h0.h0_minus_conj, std::conj(mod));
 		const Complex h_inv(-h.imag(), h.real());
@@ -102,10 +157,18 @@ void CascadeField::evaluate(double time) {
 		const Complex hx = h_inv * b.k_unit_y;
 		const Complex hy = h;
 		const Complex hz = h_inv * b.k_unit_x;
-		const Complex dhy_dx = h_inv * b.k_vec_y;
+		// The slot beside hz carries dhy/dx on the GPU. Physics doesn't use it, so with
+		// has_below it carries the surface's vertical speed instead.
+		Complex beside_hz = h_inv * b.k_vec_y;
+		if (has_below) {
+			const Complex d = cmul(b.h0.h0, mod) - cmul(b.h0.h0_minus_conj, std::conj(mod));
+			height_now[bi] = h;
+			rise_now[bi] = Complex(d.imag() * b.omega, -d.real() * b.omega); // d/dt h
+			beside_hz = rise_now[bi];
+		}
 
 		coeff0[bi] = Complex(hx.real() - hy.imag(), hx.imag() + hy.real());
-		coeff1[bi] = Complex(hz.real() - dhy_dx.imag(), hz.imag() + dhy_dx.real());
+		coeff1[bi] = Complex(hz.real() - beside_hz.imag(), hz.imag() + beside_hz.real());
 		layer0[b.cell] = coeff0[bi];
 		layer1[b.cell] = coeff1[bi];
 	}
@@ -118,6 +181,93 @@ void CascadeField::evaluate(double time) {
 		disp_y[i] = layer0[i].imag();
 		disp_z[i] = layer1[i].real();
 	}
+	if (!has_below) {
+		return;
+	}
+	for (size_t i = 0; i < layer1.size(); ++i) {
+		surface_rise[i] = layer1[i].imag();
+	}
+	for (DepthLevel &l : levels) {
+		std::fill(l.grid.begin(), l.grid.end(), Complex());
+		for (const DepthLevel::LevelBin &lb : l.bins) {
+			const Complex a = height_now[lb.bin] * lb.head;
+			const Complex b = rise_now[lb.bin] * lb.rise;
+			l.grid[lb.cell] = Complex(a.real() - b.imag(), a.imag() + b.real());
+		}
+		l.fft.transform(l.grid, l.nonzero_rows);
+	}
+}
+
+WaterMotion CascadeField::sample_level(int level, double ux, double uz) const {
+	const int n = level < 0 ? m : levels[level].m;
+	const double fa = ux * n, fb = uz * n;
+	const double a0 = std::floor(fa);
+	const double b0 = std::floor(fb);
+	double wa[4], wb[4];
+	catmull_rom_weights(fa - a0, wa);
+	catmull_rom_weights(fb - b0, wb);
+	int cols[4];
+	for (int i = 0; i < 4; ++i) {
+		cols[i] = wrap(int(a0) - 1 + i, n);
+	}
+	WaterMotion out;
+	for (int j = 0; j < 4; ++j) {
+		const size_t row = size_t(wrap(int(b0) - 1 + j, n)) * n;
+		for (int i = 0; i < 4; ++i) {
+			const size_t idx = row + cols[i];
+			const double w = wa[i] * wb[j];
+			out.head += w * (level < 0 ? disp_y[idx] : levels[level].grid[idx].real());
+			out.rise += w * (level < 0 ? surface_rise[idx] : levels[level].grid[idx].imag());
+		}
+	}
+	return out;
+}
+
+WaterMotion CascadeField::below(double x, double z, double depth) const {
+	if (!has_below) {
+		return {};
+	}
+	double ux = x / p.tile_length_x;
+	double uz = z / p.tile_length_y;
+	ux -= std::floor(ux);
+	uz -= std::floor(uz);
+	int next = 0;
+	while (next < int(levels.size()) && levels[next].depth <= depth) {
+		++next;
+	}
+	const double s = p.displacement_scale;
+	WaterMotion a = sample_level(next - 1, ux, uz);
+	if (next < int(levels.size())) {
+		// Between levels, follow an exponential that falls by e across the gap.
+		const double top = next > 0 ? levels[next - 1].depth : 0.0;
+		const double t = (1.0 - std::exp(-(std::max(0.0, depth) - top) / (levels[next].depth - top))) / (1.0 - std::exp(-1.0));
+		const WaterMotion b = sample_level(next, ux, uz);
+		a.head += (b.head - a.head) * t;
+		a.rise += (b.rise - a.rise) * t;
+	}
+	return { a.head * s, a.rise * s };
+}
+
+WaterMotion CascadeField::below_exact(double x, double z, double depth) const {
+	if (!has_below) {
+		return {};
+	}
+	double fa, fb;
+	grid_coords(x, z, fa, fb);
+	WaterMotion out;
+	for (size_t i = 0; i < bins.size(); ++i) {
+		const Bin &b = bins[i];
+		if (b.freq_row == 0 && b.freq_col == 0) {
+			continue;
+		}
+		double head, rise;
+		depth_factors(std::hypot(b.k_vec_x, b.k_vec_y), depth, p.depth, head, rise);
+		const double phase = 2.0 * PI * (b.freq_row * fb + b.freq_col * fa) / m;
+		const Complex e(std::cos(phase), std::sin(phase));
+		out.head += cmul(height_now[i], e).real() * head;
+		out.rise += cmul(rise_now[i], e).real() * rise;
+	}
+	return { out.head * p.displacement_scale, out.rise * p.displacement_scale };
 }
 
 Vec3d CascadeField::node(int a, int b) const {
@@ -272,7 +422,7 @@ int WaveField::add_cascade(const CascadeParams &params) {
 		band = 0;
 	}
 	const int grid = std::max(4, next_power_of_two(2 * std::max(1, settings.oversample) * band + 1));
-	if (!field.init(params, band, grid)) {
+	if (!field.init(params, band, grid, settings.below_surface)) {
 		return -1;
 	}
 	cascades.push_back(std::move(field));
@@ -318,6 +468,18 @@ void WaveField::displacement_with_gradient(double x, double z, Vec3d &d, Vec3d &
 		d_dz = { d_dz.x * f + d.x * fz, d_dz.y * f + d.y * fz, d_dz.z * f + d.z * fz };
 		d = { d.x * f, d.y * f, d.z * f };
 	}
+}
+
+WaterMotion WaveField::below(double x, double z, double depth) const {
+	WaterMotion out;
+	for (const CascadeField &c : cascades) {
+		const WaterMotion s = c.below(x, z, depth);
+		out.head += s.head;
+		out.rise += s.rise;
+	}
+	double fx, fz;
+	const double f = shore.factor(x, z, fx, fz);
+	return { out.head * f, out.rise * f };
 }
 
 double WaveField::height(double x, double z, int iterations, double *residual) const {

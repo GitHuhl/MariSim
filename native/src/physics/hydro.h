@@ -9,8 +9,11 @@
 //  - Viscous skin friction with the ITTC-57 friction line.
 //  - Slamming: a stopping force on faces whose swept submerged volume grows abruptly.
 //
-// Water is taken as at rest (orbital velocities: later). Pure C++, deterministic.
+// In waves, pressure follows the waves' own, which fades with depth, and vertical speeds are
+// measured against the rising and falling water. Horizontally the water is taken as at rest: the
+// manoeuvring model owns those forces. Pure C++, deterministic.
 
+#include "../ocean/wave_field.h"
 #include "hull.h"
 
 #include <vector>
@@ -23,6 +26,9 @@ public:
 	// Height of the free surface above world (x, z). `cache` is a per-query-point slot the
 	// implementation may use to warm-start (e.g. one per hull vertex); it starts at {0, 0}.
 	virtual double height(double x, double z, double cache[2]) const = 0;
+	// The waves `depth` m (>= 0) below the surface there. `height` and `cache` are what height()
+	// just gave for the same point. Head at depth 0 is `height`. Still water by default.
+	virtual ocean::WaterMotion below(double, double, double, double height, const double *) const { return { height, 0.0 }; }
 };
 
 class FlatWater : public WaterSurface {
@@ -80,6 +86,8 @@ struct HydroResult {
 struct HydroWorkspace {
 	std::vector<Vec3> world_vertices;
 	std::vector<double> depth; // water surface height minus vertex height (> 0: submerged)
+	std::vector<double> pressure; // hydrostatic and wave pressure, as metres of water (0 where dry)
+	std::vector<double> rise; // m/s, vertical speed of the water at the vertex (0 where dry)
 	std::vector<double> previous_depth; // last step's, for immersion rates
 	std::vector<double> surface_cache; // 2 per vertex, for WaterSurface warm starts
 	std::vector<double> swept_rate; // per triangle: submerged area * normal speed, last step

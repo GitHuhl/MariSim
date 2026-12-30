@@ -246,6 +246,96 @@ void report_cost() {
 	}
 }
 
+// Waves run toward wind_direction_deg, an angle from +x toward +z: the sea a little later looks
+// like the sea now, moved that way, and not like it moved the other way.
+void test_waves_run_with_the_wind() {
+	for (const double degrees : { 20.0, 110.0, -70.0 }) {
+		CascadeParams p = main_cascade();
+		p.wind_direction_deg = degrees;
+		WaveField f;
+		f.add_cascade(p);
+		const double cx = std::cos(degrees * M_PI / 180.0), cz = std::sin(degrees * M_PI / 180.0);
+		constexpr int N = 40;
+		constexpr double step = 7.0; // m, about how far the long waves get in 0.7 s
+		std::vector<double> now, with, against;
+		f.evaluate({ 100.0 });
+		for (int i = 0; i < N * N; ++i) {
+			now.push_back(f.displacement(2.2 * (i % N), 2.2 * (i / N)).y);
+		}
+		f.evaluate({ 100.7 });
+		for (int i = 0; i < N * N; ++i) {
+			const double x = 2.2 * (i % N), z = 2.2 * (i / N);
+			with.push_back(f.displacement(x + step * cx, z + step * cz).y);
+			against.push_back(f.displacement(x - step * cx, z - step * cz).y);
+		}
+		const auto match = [&](const std::vector<double> &later) {
+			double ab = 0.0, aa = 0.0, bb = 0.0;
+			for (size_t i = 0; i < now.size(); ++i) {
+				ab += now[i] * later[i];
+				aa += now[i] * now[i];
+				bb += later[i] * later[i];
+			}
+			return ab / std::sqrt(aa * bb);
+		};
+		const double w = match(with), a = match(against);
+		std::printf("INFO waves toward %.0f deg: match %.2f that way, %.2f the other\n", degrees, w, a);
+		check(w > a + 0.4, "waves run toward wind_direction_deg (correlation)", w, a + 0.4);
+	}
+}
+
+// The waves below the surface: the surface's own height and rise at depth 0, linear wave theory
+// further down.
+void test_below_surface() {
+	WaveField::Settings s;
+	s.below_surface = true;
+	WaveField f;
+	f.set_settings(s);
+	f.add_cascade(main_cascade());
+	const CascadeField &c = f.cascade(0);
+	const double t = 100.0, h = 1e-3;
+	std::mt19937 rng(7);
+	std::uniform_real_distribution<double> u(-200.0, 200.0);
+	struct Point {
+		double x, z, before, after;
+	};
+	std::vector<Point> points(300);
+	f.evaluate({ t - h });
+	for (Point &q : points) {
+		q.x = u(rng);
+		q.z = u(rng);
+		q.before = f.displacement(q.x, q.z).y;
+	}
+	f.evaluate({ t + h });
+	for (Point &q : points) {
+		q.after = f.displacement(q.x, q.z).y;
+	}
+	f.evaluate({ t });
+	double head0 = 0.0, rise0 = 0.0;
+	for (const Point &q : points) {
+		const WaterMotion m = f.below(q.x, q.z, 0.0);
+		head0 = std::max(head0, std::abs(m.head - f.displacement(q.x, q.z).y));
+		rise0 = std::max(rise0, std::abs(m.rise - (q.after - q.before) / (2.0 * h)));
+	}
+	check(head0 < 1e-12, "below(0): head is the surface height (m)", head0, 1e-12);
+	check(rise0 < 1e-3, "below(0): rise is the surface's rate of change (m/s)", rise0, 1e-3);
+	for (const double depth : { 0.5, 1.0, 2.0, 3.5, 7.0, 10.0, 16.0, 20.0 }) {
+		double eh = 0.0, er = 0.0, hh = 0.0, rr = 0.0;
+		for (const Point &q : points) {
+			const WaterMotion m = c.below(q.x, q.z, depth), e = c.below_exact(q.x, q.z, depth);
+			const WaterMotion top = c.below_exact(q.x, q.z, 0.0);
+			eh += (m.head - e.head) * (m.head - e.head);
+			er += (m.rise - e.rise) * (m.rise - e.rise);
+			hh += top.head * top.head;
+			rr += top.rise * top.rise;
+		}
+		eh = std::sqrt(eh / hh);
+		er = std::sqrt(er / rr);
+		std::printf("INFO %.1f m down: head off by %.1f %% and rise by %.1f %% of their size at the surface\n", depth, 100.0 * eh, 100.0 * er);
+		check(std::max(eh, er) < 0.07, "waves at depth follow linear theory (rms)", std::max(eh, er), 0.07);
+	}
+	check(std::abs(c.below(3.0, 4.0, 20.0).rise) < 1e-9, "no vertical motion at the seabed (m/s)", c.below(3.0, 4.0, 20.0).rise, 1e-9);
+}
+
 } // namespace
 
 // The wave pattern belongs to the seed and the sea state, not to the resolution (a graphics
@@ -304,6 +394,8 @@ void test_shore_fade() {
 }
 
 int main() {
+	test_waves_run_with_the_wind();
+	test_below_surface();
 	test_map_size_independence();
 	test_shore_fade();
 	test_fft_matches_dft();
