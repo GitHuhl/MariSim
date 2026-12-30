@@ -55,6 +55,9 @@ public:
 	// Bilinear depth and distance, nearest-cell material; outside the raster: open deep water.
 	ObstacleSample sample(double x, double z) const;
 
+	// sample().depth in double with its gradient (m per m); `inside` is false off the raster.
+	double depth_with_gradient(double x, double z, double &dx, double &dz, bool &inside) const;
+
 	double origin_x() const { return ox; }
 	double origin_z() const { return oz; }
 	double cell_size() const { return c; }

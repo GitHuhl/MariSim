@@ -6,32 +6,6 @@ code, not yet observed). Missing features are in the [simulation](simulation.md)
 
 ## Sea and picture
 
-### Ocean and ship are slightly out of sync
-
-*Seen. Fix prototyped, waiting for the architecture review.*
-
-The water runs on its own timer, 50 updates a second, and spreads the wave layers over several
-frames. At 60 frames per second its main waves move only every second frame, while the ship moves on
-every one. The scenes also step physics in a way that never interpolates the ship, so she is drawn
-one step behind.
-
-The prototype gives ship and water one shared render time. Measured offsets were zero at 60, 144 and
-240 frames per second. Its GPU cost hasn't been measured.
-
-### Distant ships don't sit in the water
-
-*Seen.*
-
-The water shader fades wave height beyond 150 m from the camera, to 35 % at 300 m. Physics doesn't.
-In a gale, a ship 300 m away visibly hangs in the air.
-
-### Ship and water disagree in shallow water
-
-*Read.*
-
-The shader flattens waves in water shallower than 6 m. The ship still rides them at full height. The
-demo basin is 9 m deep, so this should show only near the beach and shoals.
-
 ### Short waves jitter after about a day
 
 *Read.*
@@ -45,6 +19,14 @@ simulated time.
 
 `main.gd` turns the wind loop down, from +5 to −30 dB, as wind speed goes up. The ocean loop goes the
 right way.
+
+### Waves run against the wind
+
+*Seen. Fix held back until the drift problem is solved.*
+
+The sea travels upwind, about 180° wrong, in the picture and the physics alike. Turning it round alone
+would push a ship astern at full ahead in a gale, because
+[waves carry a ship along too fast](#waves-carry-a-ship-along-too-fast).
 
 ## Ships
 
@@ -91,6 +73,26 @@ them as estimated.
 KVLCC2 turns in 2.86 lengths instead of about 3.3, and her zig-zag overshoot is 4.4° instead of about
 8°. The equations and coefficients were checked and the cause wasn't found.
 [Ship handling](../design/manoeuvring.md#checks) has the figures.
+
+### Waves carry a ship along too fast
+
+*Seen. Cause found, fix tried only in a test program.*
+
+With the engine stopped, and wind and the separate drift force switched off, waves carry the demo
+coaster along at 2.4 to 2.5 kn when they are 1.5 m high, and at 3.6 to 6.9 kn when they are 3.3 m high.
+
+Some drift is real. In regular waves of about the ship's own length, though, a stopped 60 m hull
+takes in all the wave energy passing over a width of about 70 m. She is 12 m wide, and theory for
+simple floating bodies puts the limit near 20 to 30 m at those lengths. The push is that energy
+divided by the wave speed. With damping switched off it disappears.
+
+There are two causes, both in `hydro.cpp`:
+
+- Wave pressure does not fade with depth, so short waves move the hull too much.
+- Damping is worked out against still water instead of the water moving in the wave.
+
+Correcting both in the test program cut the push by 70 to 76 % in those waves. In mixed seas it cut
+the drift by about a third to a half. How fast a real ship of this size drifts has not been checked.
 
 ## Building and sharing
 

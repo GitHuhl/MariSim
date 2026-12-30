@@ -8,7 +8,7 @@ class_name ShipWaves extends Node
 ##   var waves := ShipWaves.new(); add_child(waves)
 ##   waves.setup(sim)
 ##   waves.track(ship_id, true)          # true: the grid follows this ship
-##   # every frame, after the physics:
+##   # every frame, after sim.advance():
 ##   waves.update()
 ##
 ## update() takes one wave step, however long the frame was: a step is ~20 passes over the grid

@@ -75,7 +75,10 @@ func _run() -> void:
 			if not only_level.is_empty() and level != only_level: continue
 			if not await _bench_scene(scene_name, level): return quit(1)
 	if play <= 0.0 and only_scene in ["", "waves"]:
-		await _bench_wave_layer()
+		var sizes := {}
+		for level : GraphicsQuality.Level in GraphicsQuality.Level.values():
+			sizes[GraphicsQuality.wave_map_size(level)] = true
+		for map_size : int in sizes: await _bench_wave_layer(map_size)
 		await _bench_ship_waves()
 
 	if not out_path.is_empty():
@@ -177,11 +180,11 @@ func _count_layer_updates(gen : WaveGenerator) -> void:
 		layer_updates += 1
 		original.call(context, list, constants)
 
-## Graphics card time of one wave layer update at the game's resolution, with nothing else drawn.
-func _bench_wave_layer() -> void:
+## Graphics card time of one wave layer update at this map size, with nothing else drawn.
+func _bench_wave_layer(map_size : int) -> void:
 	var rd := RenderingServer.get_rendering_device()
 	var gen := WaveGenerator.new()
-	gen.map_size = 1024
+	gen.map_size = map_size
 	root.add_child(gen)
 	gen.init_gpu(2)
 	var params : Array[WaveCascadeParameters] = [WaveCascadeParameters.new(), WaveCascadeParameters.new()]
@@ -206,7 +209,9 @@ func _bench_wave_layer() -> void:
 			gen._update(list, k % 2, params)
 			gen.context.compute_list_end()
 		rd.capture_timestamp("bench waves end")
-	_report("wave_layer_update_gpu", _percentile(ms, 0.5), "ms")
+	# 1024 keeps the name it had when every preset used it, to compare with older runs.
+	var suffix := "" if map_size == 1024 else "_%d" % map_size
+	_report("wave_layer_update_gpu" + suffix, _percentile(ms, 0.5), "ms")
 	gen.queue_free()
 
 ## Graphics card time of one step of a ship's own waves.

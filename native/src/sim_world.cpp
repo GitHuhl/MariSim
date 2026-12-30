@@ -73,9 +73,10 @@ void SimWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_fixed_dt", "seconds"), &SimWorld::set_fixed_dt);
 	ClassDB::bind_method(D_METHOD("get_fixed_dt"), &SimWorld::get_fixed_dt);
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "fixed_dt"), "set_fixed_dt", "get_fixed_dt");
-	ClassDB::bind_method(D_METHOD("advance", "elapsed"), &SimWorld::advance);
+	ClassDB::bind_method(D_METHOD("advance", "elapsed", "before_step", "after_step", "max_steps"), &SimWorld::advance, DEFVAL(Callable()), DEFVAL(Callable()), DEFVAL(32));
 	ClassDB::bind_method(D_METHOD("step"), &SimWorld::step);
 	ClassDB::bind_method(D_METHOD("get_time"), &SimWorld::get_time);
+	ClassDB::bind_method(D_METHOD("get_render_time"), &SimWorld::get_render_time);
 	ClassDB::bind_method(D_METHOD("get_step_count"), &SimWorld::get_step_count);
 	ClassDB::bind_method(D_METHOD("get_interpolation_alpha"), &SimWorld::get_interpolation_alpha);
 
@@ -147,8 +148,15 @@ double SimWorld::get_fixed_dt() const {
 	return world.fixed_dt();
 }
 
-int SimWorld::advance(double elapsed) {
-	return world.advance(elapsed);
+int SimWorld::advance(double elapsed, const Callable &before_step, const Callable &after_step, int max_steps) {
+	ph::World::StepCallback before, after;
+	if (before_step.is_valid()) {
+		before = [&](double dt) { before_step.call(dt); };
+	}
+	if (after_step.is_valid()) {
+		after = [&](double dt) { after_step.call(dt); };
+	}
+	return world.advance(elapsed, max_steps, before, after);
 }
 
 void SimWorld::step() {
@@ -157,6 +165,10 @@ void SimWorld::step() {
 
 double SimWorld::get_time() const {
 	return world.time();
+}
+
+double SimWorld::get_render_time() const {
+	return world.render_time();
 }
 
 int64_t SimWorld::get_step_count() const {
@@ -252,16 +264,13 @@ int SimWorld::add_hull_body(const PackedVector3Array &vertices, const PackedInt3
 
 Transform3D SimWorld::get_body_transform(int id) const {
 	ERR_FAIL_INDEX_V(id, world.body_count(), Transform3D());
-	const ph::HullBody &b = world.body(id);
-	const double a = world.interpolation_alpha();
-	// Interpolate the hull-origin position (double, world) and orientation, then go to render
-	// space by subtracting the floating origin before narrowing to float.
-	auto origin_of = [&](const ph::BodyState &s) {
-		return s.centre_of_mass - s.orientation.to_mat3() * b.centre_of_mass_hull;
-	};
-	const ph::Vec3 p0 = origin_of(b.previous), p1 = origin_of(b.state);
-	const ph::Vec3 p = p0 + (p1 - p0) * a - world.origin;
-	const Quaternion q = to_godot(b.previous.orientation).slerp(to_godot(b.state.orientation), real_t(a));
+	// Interpolated hull origin (double, world), then render space by subtracting the floating
+	// origin before narrowing to float.
+	ph::Vec3 p;
+	ph::Quat o;
+	world.render_pose(id, p, o);
+	p = p - world.origin;
+	const Quaternion q = to_godot(o);
 	return Transform3D(Basis(q), Vector3(p.x, p.y, p.z));
 }
 
@@ -348,11 +357,14 @@ Array SimWorld::get_body_wake_arrays(int id) const {
 	Array arrays;
 	ERR_FAIL_INDEX_V(id, world.body_count(), arrays);
 	const ph::HullBody &b = world.body(id);
-	const ph::Vec3 stern = b.hull_origin() + b.rotation() * b.wake.settings.stern_point_hull;
+	ph::Vec3 stern; // where the ship is drawn, so the ribbon's head stays attached to it
+	ph::Quat o;
+	world.render_pose(id, stern, o);
+	stern = stern + o.to_mat3() * b.wake.settings.stern_point_hull;
 	const double speed = std::hypot(b.state.velocity.x, b.state.velocity.z);
 	const double intensity = std::fmin(1.0, speed / b.wake.settings.full_intensity_speed);
 	ph::WakeMesh m;
-	b.wake.build_mesh(world.time(), stern.x, stern.z, intensity, world.origin, m);
+	b.wake.build_mesh(world.render_time(), stern.x, stern.z, intensity, world.origin, m);
 	if (m.indices.empty()) {
 		return arrays;
 	}
@@ -528,7 +540,7 @@ PackedFloat32Array SimWorld::get_spray_buffer(int capacity) const {
 	float *w = out.ptrw();
 	std::fill(w, w + out.size(), 0.0f);
 	const ph::SprayField &f = world.spray();
-	const double t = render_time();
+	const double t = world.render_time();
 	int k = 0;
 	for (const ph::SprayParticle &q : f.particles()) {
 		if (k >= capacity) {
@@ -563,6 +575,7 @@ void SimWorld::set_obstacles(const Ref<WakeObstacles> &o) {
 	ERR_FAIL_COND_MSG(o.is_valid() && !o->get_field().finalized(), "SimWorld: finalize() the obstacles first.");
 	obstacles = o;
 	world.obstacles = o.is_valid() ? &o->get_field() : nullptr;
+	world.ocean().set_shore(world.obstacles);
 }
 
 PackedFloat32Array SimWorld::get_far_wave_buffer(int capacity) const {
@@ -572,7 +585,7 @@ PackedFloat32Array SimWorld::get_far_wave_buffer(int capacity) const {
 	float *w = out.ptrw();
 	std::fill(w, w + out.size(), 0.0f);
 	const marisim::ocean::WaveParticleField &f = world.far_waves();
-	const double t = render_time();
+	const double t = world.render_time();
 	int k = 0;
 	for (const marisim::ocean::WaveParticle &p : f.particles()) {
 		if (k >= capacity) {
@@ -612,7 +625,7 @@ int SimWorld::get_far_wave_count() const {
 }
 
 double SimWorld::get_far_wave_height(double x, double z) const {
-	return world.far_waves().height(x, z, render_time());
+	return world.far_waves().height(x, z, world.render_time());
 }
 
 Dictionary SimWorld::get_far_wave_stats() const {

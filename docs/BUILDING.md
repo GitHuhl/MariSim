@@ -79,6 +79,7 @@ GPU. It fails on any script, shader or engine error. In order:
 | The ocean viewer renders | `main.tscn` (project root) |
 | Buoys sit on the rendered water | `ocean_buoys.tscn` |
 | A ship floats and throws spray, 7700 km from the origin | `hull_float.tscn` |
+| The sea as drawn is the sea the ship feels, at every frame, near, far and over a beach | `surface_sync.tscn` |
 | The wake mask matches the recorded wake | `wake.tscn` |
 | The vessel checker accepts the demo ship and a bare model | `tools/vessel_tool.gd` |
 | Vessels spawn, and their hidden hulls stay hidden | `vessels.tscn` |

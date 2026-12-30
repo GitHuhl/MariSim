@@ -15,6 +15,16 @@ Findings on Godot 4.6 that shaped them:
 - The water follows the camera, so it is left out of global illumination. Ships and tugs receive
   bounced light and don't cause any.
 
+## Wave map size
+
+Low and Medium compute the wave maps at 512², High at 1024². The sea is the same at every size and so
+is the ship's motion (see [the ocean](ocean.md)). A smaller map leaves out the finest ripples and flecks
+of foam. 256² was tried too: up close the water looks smooth and the foam blurred.
+
+On a Radeon integrated graphics chip (RADV RENOIR), one layer at 1024² takes 9.1 ms, and three are
+updated per frame below 50 frames per second. 512² has a quarter of the texels; it hasn't been timed
+there yet.
+
 ## Shadows
 
 The sea receives shadows from ships and quays and casts none. The Sun and Moon both cast them: four
@@ -51,8 +61,8 @@ anything (`godot4 --gpu-profile` prints them):
 
 What changed it:
 
-- **Coarser sea mesh on Low.** 1 m vertex spacing near the camera instead of 0.25 m: 24 000 vertices
-  instead of 329 000. The fine mesh has triangles of about a pixel, which are the slowest kind to draw.
+- **Coarser sea mesh on Low.** 1 m vertex spacing near the camera instead of 0.25 m: 86 000 vertices
+  out to the horizon instead of 394 000. (The table was measured with an earlier, slightly lighter one.) The fine mesh has triangles of about a pixel, which are the slowest kind to draw.
 - **No reads that are thrown away.** The water shader read each wave layer five times and discarded
   four of them at 1024². It also read layers beyond 700 m, where they had faded to about 1 %.
 - **3D resolution.** 67 % per axis on Low, scaled up with FSR: 45 % of the pixels.
@@ -72,5 +82,5 @@ rendering, the fine sea mesh was about half of the difference, full resolution a
 screen-space bounced light a little less. All three now belong to High, and Medium takes about 1.5
 times as long as Low.
 
-To go further: lower `map_size` on the water to 512 or 256 (this also changes the sea the ship feels),
-or turn off `ship_waves_enabled` on the scene.
+To go further: turn off `ship_waves_enabled` on the scene, or lower `map_size` on the water to 256.
+Neither changes the sea the ship feels.

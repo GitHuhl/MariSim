@@ -131,19 +131,13 @@ func _environment() -> Environment:
 	return main.get_node("Environment").environment
 
 # --- simulation loop -------------------------------------------------------------------------
-var _accumulator := 0.0
 ## Longest frame (s) the physics catches up on; beyond it the sim runs slower than real time
 ## instead of piling up steps (each catch-up frame would be slower still: a death spiral).
 const MAX_FRAME := 0.1
 
 func _process(delta : float) -> void:
 	if ship_id < 0: return
-	var dt := sim.get_fixed_dt()
-	_accumulator += minf(delta, MAX_FRAME) * time_scale
-	while _accumulator >= dt:
-		_controls(dt)
-		sim.step()
-		_accumulator -= dt
+	sim.advance(minf(delta, MAX_FRAME) * time_scale, _controls, Callable(), 0)
 	if ship_waves_enabled: ship_waves.update()
 	sync_visuals()
 
@@ -151,9 +145,12 @@ func _process(delta : float) -> void:
 func _controls(_dt : float) -> void:
 	pass
 
+## Everything drawn shows one moment, sim.get_render_time(): the sim's transforms, spray and
+## wakes are already given at it.
 func sync_visuals() -> void:
-	water.set_wave_time(sim.get_time())
-	sky.update(sim.get_time())
+	var t := sim.get_render_time()
+	water.set_wave_time(t)
+	sky.update(t)
 	ship.transform = sim.get_body_transform(ship_id)
 	wake.update()
 	far.update(sim)
