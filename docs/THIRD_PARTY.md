@@ -10,6 +10,7 @@
 | [Prague sky model](https://github.com/PetrVevoda/pragueskymodel), Charles University | `native/thirdparty/pragueskymodel/` | Apache-2.0 | Unmodified. [Details](../native/thirdparty/pragueskymodel/README.MariSim.md). A binary that contains it must carry the licence text. |
 | Prague sky dataset | Downloaded by Nix, not in git | From the authors | Check the terms before shipping it with a release |
 | Yale Bright Star Catalogue, 5th edition | `assets/sky/bsc5.txt` | Public domain | Converted from [YaleBrightStarCatalog](https://github.com/brettonw/YaleBrightStarCatalog) (MIT, Bretton Wade) |
+| [Barlow](https://github.com/jpt/barlow), The Barlow Project Authors | `assets/fonts/` | OFL-1.1 ([licence](../assets/fonts/Barlow-OFL.txt)) | On-screen controls. Unmodified. |
 | [godot-cpp](https://github.com/godotengine/godot-cpp) | Downloaded by Nix | MIT | |
 
 Before adding a ship model or other art, check that its licence allows sharing it, and add it here.
@@ -33,8 +34,9 @@ Anything not listed is as imported. Record new changes here.
   `spectrum_compute` is refused by Godot 4.4 and later.
 - `fft_compute.glsl`: threads beyond the map size no longer return before a barrier. With maps under
   1024 this gave all zeros on lavapipe.
-- `clipmap_{high,low}.obj.import`: automatic mesh simplification is off. It would flatten distant waves.
-- `project.godot`, `.import` and `.uid` files: Godot's own 4.3 to 4.6 migration, and the new name.
+- `clipmap_high.obj.import`: automatic mesh simplification is off. It would flatten distant waves.
+- `project.godot`, `.import` and `.uid` files: Godot's own 4.3 to 4.6 migration, and the new name. The window's
+  canvas expands with its shape instead of stretching, so round controls stay round.
 
 **Following the physics**
 
@@ -46,6 +48,8 @@ Anything not listed is as imported. Record new changes here.
 - `spectrum_compute.glsl`: the random numbers belong to the wave instead of the texel, so all map sizes
   show the same waves. The 1024 map's waves are the same as before, moved by half a texel (4 cm).
 - `spectrum_modulate.glsl`: waves run toward `wind_direction`. Before, they ran the opposite way.
+- `water.gd`: the low mesh quality is generated, and `clipmap_low.obj` is gone. Its 4 to 8 m spacing
+  drew the sea up to 0.2 m away from where ships float.
 - `wave_generator.gd`: the displacement texture can be read back, for the tests.
 
 **Additions to `water.gdshader`.** Each leaves the picture as it was while its input isn't set.

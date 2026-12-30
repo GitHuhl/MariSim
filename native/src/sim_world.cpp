@@ -120,12 +120,19 @@ void SimWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_body_clearance", "id"), &SimWorld::get_body_clearance);
 	ClassDB::bind_method(D_METHOD("enable_body_propulsion", "id", "settings"), &SimWorld::enable_body_propulsion, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("set_body_controls", "id", "throttle", "helm"), &SimWorld::set_body_controls);
-	ClassDB::bind_method(D_METHOD("set_body_engines", "id", "port", "starboard"), &SimWorld::set_body_engines);
+	ClassDB::bind_method(D_METHOD("set_body_helm", "id", "helm"), &SimWorld::set_body_helm);
+	ClassDB::bind_method(D_METHOD("get_body_helm", "id"), &SimWorld::get_body_helm);
+	ClassDB::bind_method(D_METHOD("get_body_units", "id"), &SimWorld::get_body_units);
+	ClassDB::bind_method(D_METHOD("set_body_unit", "id", "unit", "order"), &SimWorld::set_body_unit);
+	ClassDB::bind_method(D_METHOD("nudge_body_engines", "id", "step", "side"), &SimWorld::nudge_body_engines, DEFVAL(0));
+	ClassDB::bind_method(D_METHOD("nudge_body_helm", "id", "step"), &SimWorld::nudge_body_helm);
+	ClassDB::bind_method(D_METHOD("nudge_body_thrusters", "id", "step"), &SimWorld::nudge_body_thrusters);
+	ClassDB::bind_method(D_METHOD("stop_body_thrusters", "id"), &SimWorld::stop_body_thrusters);
+	ClassDB::bind_method(D_METHOD("stop_body", "id"), &SimWorld::stop_body);
 	ClassDB::bind_method(D_METHOD("set_wind", "speed", "from_deg"), &SimWorld::set_wind);
 	ClassDB::bind_method(D_METHOD("set_wave_drift", "significant_height", "toward_deg"), &SimWorld::set_wave_drift);
 	ClassDB::bind_method(D_METHOD("set_body_windage", "id", "lateral_area", "frontal_area", "centre"), &SimWorld::set_body_windage);
 	ClassDB::bind_method(D_METHOD("add_body_thruster", "id", "settings"), &SimWorld::add_body_thruster);
-	ClassDB::bind_method(D_METHOD("set_body_thruster", "id", "thruster", "command", "angle_deg"), &SimWorld::set_body_thruster, DEFVAL(0.0));
 	ClassDB::bind_method(D_METHOD("get_far_wave_buffer", "capacity"), &SimWorld::get_far_wave_buffer);
 	ClassDB::bind_method(D_METHOD("get_far_wave_count"), &SimWorld::get_far_wave_count);
 	ClassDB::bind_method(D_METHOD("get_far_wave_height", "x", "z"), &SimWorld::get_far_wave_height);
@@ -685,15 +692,7 @@ void SimWorld::enable_body_propulsion(int id, const Dictionary &s) {
 	if (bool(s.get("no_main_screw", false))) {
 		p.max_rpm = 0.0; // pods or thrusters only: the hull's forces, no main propeller
 	}
-}
-
-void SimWorld::set_body_engines(int id, double port, double starboard) {
-	ERR_FAIL_INDEX(id, world.body_count());
-	ph::Propulsion &p = world.body(id).propulsion;
-	ERR_FAIL_COND_MSG(!p.enabled, "SimWorld: enable_body_propulsion() first.");
-	p.rpm_port_target = std::clamp(port, -1.0, 1.0) * p.max_rpm;
-	p.rpm_stbd_target = std::clamp(starboard, -1.0, 1.0) * p.max_rpm;
-	p.rpm_target = 0.5 * (p.rpm_port_target + p.rpm_stbd_target);
+	ph::list_units(b);
 }
 
 void SimWorld::set_wind(double speed, double from_deg) {
@@ -728,24 +727,84 @@ int SimWorld::add_body_thruster(int id, const Dictionary &s) {
 	t.rate = double(s.get("rate", t.rate));
 	t.turn_rate = double(s.get("turn_rate_deg", t.turn_rate * 180.0 / M_PI)) * M_PI / 180.0;
 	world.body(id).thrusters.push_back(t);
+	ph::list_units(world.body(id));
 	return int(world.body(id).thrusters.size()) - 1;
-}
-
-void SimWorld::set_body_thruster(int id, int thruster, double command, double angle_deg) {
-	ERR_FAIL_INDEX(id, world.body_count());
-	auto &list = world.body(id).thrusters;
-	ERR_FAIL_INDEX(thruster, int(list.size()));
-	list[thruster].command = std::clamp(command, -1.0, 1.0);
-	list[thruster].angle_target = angle_deg * M_PI / 180.0;
 }
 
 void SimWorld::set_body_controls(int id, double throttle, double helm) {
 	ERR_FAIL_INDEX(id, world.body_count());
-	ph::Propulsion &p = world.body(id).propulsion;
-	ERR_FAIL_COND_MSG(!p.enabled, "SimWorld: enable_body_propulsion() first.");
-	p.rpm_target = std::clamp(throttle, -1.0, 1.0) * p.max_rpm;
-	p.rpm_port_target = p.rpm_stbd_target = p.rpm_target;
-	p.rudder_target = std::clamp(helm, -1.0, 1.0) * p.max_rudder;
+	ph::HullBody &b = world.body(id);
+	ERR_FAIL_COND_MSG(!b.propulsion.enabled, "SimWorld: enable_body_propulsion() first.");
+	ph::order_ahead(b, throttle);
+	ph::order_helm(b, helm);
+}
+
+void SimWorld::set_body_helm(int id, double helm) {
+	ERR_FAIL_INDEX(id, world.body_count());
+	ph::order_helm(world.body(id), helm);
+}
+
+double SimWorld::get_body_helm(int id) const {
+	ERR_FAIL_INDEX_V(id, world.body_count(), 0.0);
+	return world.body(id).orders.helm;
+}
+
+Array SimWorld::get_body_units(int id) const {
+	Array out;
+	ERR_FAIL_INDEX_V(id, world.body_count(), out);
+	const ph::HullBody &b = world.body(id);
+	const ph::Propulsion &p = b.propulsion;
+	for (const ph::PropulsionUnit &u : b.orders.units) {
+		Dictionary d;
+		d["side"] = ph::unit_side(b, u);
+		d["at_bow"] = ph::unit_at_bow(b, u);
+		d["order"] = u.order;
+		if (u.type == ph::PropulsionUnit::ENGINE) {
+			const double rpm = u.index == 0 ? p.rpm : (u.index < 0 ? p.rpm_port : p.rpm_stbd);
+			d["type"] = "engine";
+			d["rpm"] = rpm;
+			d["actual"] = rpm / p.max_rpm;
+		} else {
+			d["type"] = u.type == ph::PropulsionUnit::POD ? "pod" : "tunnel";
+			d["actual"] = b.thrusters[u.index].level;
+			if (u.type == ph::PropulsionUnit::POD) {
+				d["turned"] = (ph::unit_at_bow(b, u) ? 1.0 : -1.0) * b.thrusters[u.index].angle / ph::POD_HELM_ANGLE;
+			}
+		}
+		out.push_back(d);
+	}
+	return out;
+}
+
+void SimWorld::set_body_unit(int id, int unit, double order) {
+	ERR_FAIL_INDEX(id, world.body_count());
+	ERR_FAIL_INDEX(unit, int(world.body(id).orders.units.size()));
+	ph::order_unit(world.body(id), unit, order);
+}
+
+void SimWorld::nudge_body_engines(int id, double step, int side) {
+	ERR_FAIL_INDEX(id, world.body_count());
+	ph::nudge_ahead(world.body(id), step, side);
+}
+
+void SimWorld::nudge_body_helm(int id, double step) {
+	ERR_FAIL_INDEX(id, world.body_count());
+	ph::nudge_helm(world.body(id), step);
+}
+
+void SimWorld::nudge_body_thrusters(int id, double step) {
+	ERR_FAIL_INDEX(id, world.body_count());
+	ph::nudge_turn(world.body(id), step);
+}
+
+void SimWorld::stop_body_thrusters(int id) {
+	ERR_FAIL_INDEX(id, world.body_count());
+	ph::order_turn(world.body(id), 0.0);
+}
+
+void SimWorld::stop_body(int id) {
+	ERR_FAIL_INDEX(id, world.body_count());
+	ph::order_stop(world.body(id));
 }
 
 int SimWorld::add_mooring_line(int id, const Vector3 &fairlead, const PackedFloat64Array &bollard, double rest_length, const Dictionary &s) {

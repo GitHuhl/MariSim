@@ -153,8 +153,8 @@ vec4 texture_bicubic(in sampler2DArray sampler, in vec3 uvw) {
 	vec4 h = (vec4(wx.yw, wy.yw) / g + vec2(-1.5, 0.5).xyxy + floor(uvw.xy).xxyy)*dims_inv.xxyy;
 	vec2 w = g.xz / (g.xz + g.yw);
     return mix(
-		mix(texture(sampler, vec3(h.yw, uvw.z)), texture(sampler, vec3(h.xw, uvw.z)), w.x),
-		mix(texture(sampler, vec3(h.yz, uvw.z)), texture(sampler, vec3(h.xz, uvw.z)), w.x), w.y); 
+		mix(textureLod(sampler, vec3(h.yw, uvw.z), 0.0), textureLod(sampler, vec3(h.xw, uvw.z), 0.0), w.x),
+		mix(textureLod(sampler, vec3(h.yz, uvw.z), 0.0), textureLod(sampler, vec3(h.xz, uvw.z), 0.0), w.x), w.y); 
 }
 
 void fragment() {
@@ -177,15 +177,24 @@ void fragment() {
 	}
 	float slick = wake.g * wake_slick_strength;
 
-	// Read foam and normal information from normal maps.
+	// Read foam and normal information from normal maps. By 700 m both have faded to about
+	// nothing (see the exp(-dist) factors below), and these maps are the dearest thing the sea
+	// reads: far water skips them.
 	vec3 gradient = vec3(0);
-	for (uint i = 0U; i < num_cascades; ++i) {
+	float detail = 1.0 - smoothstep(500.0, 700.0, dist);
+	float pixel_size = max(length(dFdx(UV)), length(dFdy(UV))); // m of water per pixel
+	for (uint i = 0U; detail > 0.0 && i < num_cascades; ++i) {
 		vec4 scales = map_scales[i];
 		vec3 coords = vec3(UV*scales.xy + map_offsets[i].xy, float(i));
 		float ppm = map_size * min(scales.x, scales.y); // Pixels per meter
 		// Mix between bicubic and bilinear filtering depending on the world space pixels per meter.
 		// This is dependent on the tile size as well as displacement/normal map resolution.
-		vec3 g = mix(texture_bicubic(normals, coords), texture(normals, coords), min(1.0, ppm*0.1)).xyw * vec3(scales.ww, 1.0);
+		// Bicubic smooths magnified texels, so where a texel is smaller than a pixel it isn't used;
+		// its four extra reads are only made where they count.
+		float bilinear = max(min(1.0, ppm*0.1), smoothstep(0.5, 1.0, pixel_size * ppm));
+		vec3 g = textureLod(normals, coords, 0.0).xyw;
+		if (bilinear < 1.0) g = mix(texture_bicubic(normals, coords).xyw, g, bilinear);
+		g *= vec3(scales.ww, 1.0) * detail;
 		// Wake slick: damp short-wave cascades (tile < ~20 m fully, > ~80 m untouched) and whitecaps.
 		g.xy *= mix(1.0, smoothstep(20.0, 80.0, 1.0 / scales.x), slick);
 		g.z *= 1.0 - 0.8 * slick;

@@ -17,7 +17,8 @@ Add `--vessels <folder>` (after `--`) to look for ships in another folder too. W
 
 ### Ship
 
-These work in the outside and bridge views. They pause while you walk.
+Drag the wheel and the levers on the screen, or use the keys. Both work in the outside and bridge
+views, and move the same controls. While you walk, the keys pause and the controls are hidden.
 
 | Key | Action |
 | --- | --- |
@@ -29,10 +30,14 @@ These work in the outside and bridge views. They pause while you walk.
 | Shift + W/S | Port engine only (twin-screw ships) |
 | Ctrl + W/S | Starboard engine only (twin-screw ships) |
 | P | Autopilot on / off (harbour scene, on at the start) |
+| L | Let go the mooring lines (harbour scene) |
 | F5 | Restart (open-ocean scene) |
 
-On ships with steerable pods the helm turns the pods and the throttle drives them. Only the
-autopilot can handle mooring lines and tugs for now.
+On ships with steerable pods the helm turns the pods and the levers drive them. If there is a stern
+thruster, Z and C swing the bow, so the stern thruster pushes the other way.
+
+Giving any order yourself takes over from the autopilot. The ship carries on with the orders she had,
+and the tugs stop. Making the lines fast and ordering the tugs are still the autopilot's alone.
 
 ### Views
 
@@ -44,19 +49,24 @@ autopilot can handle mooring lines and tugs for now.
 
 | Key | Action |
 | --- | --- |
-| Tab | Show or hide the status bar |
+| Tab | Show or hide the controls and the bar along the top |
 | G | Next lighting preset |
 | F1 | Settings |
 
 The ocean viewer has its own: hold the right button to look, WASD and Q/E to fly, Shift for
 faster, wheel for speed, H for the tuning panel, F for full screen.
 
-## The status bar
+## On the screen
 
-From the left: who is steering, engine order and shaft speed, rudder order and actual angle,
-speed through the water, compass heading, extras, the time, the view, and the graphics settings.
-The extras appear when they matter: split engines, running thrusters, and `UKC` (water under the
-keel) where it is shallower than 50 m.
+**The wheel**, bottom left, gives the helm order. On the scale above it, the white mark is your order
+and the blue one is where the rudder (or the pods) is now.
+
+**The levers**, bottom right, are one for each engine or pod. The white handle is your order and the
+blue bar is what the engine is doing. Linked levers move together; press "Levers linked" to separate
+them. Each tunnel thruster has a slider below, pushing its own end of the ship.
+
+**The bar along the top** shows who is steering, speed through the water, compass heading, the time
+and the view. In shallow water it adds the depth under the keel.
 
 ## Settings (F1)
 
@@ -64,13 +74,17 @@ keel) where it is shallower than 50 m.
 
 | Lighting | Adds | Default on |
 | --- | --- | --- |
-| Low | Nothing: no ambient occlusion or bounced light | Integrated and software GPUs |
-| Medium | Ambient occlusion and screen-space bounced light | |
-| High | Medium plus global illumination (SDFGI) | Discrete GPUs |
+| Low | Nothing: no ambient occlusion or bounced light; a coarser sea mesh | Integrated and software GPUs |
+| Medium | Ambient occlusion, longer shadows and a slightly sharper picture | |
+| High | Medium plus bounced light, global illumination (SDFGI), a fine sea mesh, finer ripples and foam, and full resolution | Discrete GPUs |
 
 Anti-aliasing can be Auto, Off, FXAA, SMAA, TAA, TAA + SMAA, or MSAA 2x/4x/8x. Auto uses MSAA 2x
 with Low and SMAA otherwise. MSAA hides the Medium and High lighting effects in this Godot
 version, and the panel warns when you combine them.
+
+3D resolution draws the view smaller and scales it up (FSR), which makes a slow graphics card faster
+and the picture a little softer. Auto is 67% with Low, 75% with Medium
+and full size with High.
 
 **Weather:** seven sea states from calm to storm, or your own wind speed and direction, wave
 height, swell and visibility. The ship feels the new sea too.
@@ -85,6 +99,8 @@ that time and place. You can switch back to a fixed panorama.
 
 - **The sky is a fixed panorama.** The sky data couldn't be downloaded. The game tries again at
   every start. You can also put `PragueSkyModelGround.dat` in `~/.local/share/marisim/sky/` yourself.
-- **It's slow.** Try the Low lighting preset. The ship-wave grid and the ocean itself are the two
-  biggest costs; see [Frame cost](design/rendering.md#frame-cost).
+- **It says no graphics card was found.** The game uses your system's Vulkan driver, or its own copy
+  of Mesa when the system's doesn't load (AMD, Intel and Nouveau). If neither finds a card, it draws
+  on the processor and is very slow. To choose a driver yourself, set `VK_DRIVER_FILES`.
+- **It's slow.** Use the Low lighting preset, then a lower 3D resolution. For where the time goes, see [Frame cost](design/rendering.md#frame-cost).
 - **Anything else** may already be in [Known problems](trackers/known-problems.md).

@@ -6,9 +6,12 @@ extends MeshInstance3D
 const WATER_MAT := preload('res://assets/water/mat_water.tres')
 const SPRAY_MAT := preload('res://assets/water/mat_spray.tres')
 const WATER_MESH_HIGH := preload('res://assets/water/clipmap_high.obj')
-const WATER_MESH_LOW := preload('res://assets/water/clipmap_low.obj')
 
+## LOW: 1 m vertex spacing out to 64 m, then spacing in proportion to distance, about 86 000
+## vertices with the horizon. HIGH: 0.25 m near the camera, about 394 000.
 enum MeshQuality { LOW, HIGH }
+const LOW_HALF := 64 ## m
+const LOW_RATIO := 1.0 / 48.0 ## vertex spacing / distance
 
 @export_group('Wave Parameters')
 @export_color_no_alpha var water_color : Color = Color(0.1, 0.15, 0.18) :
@@ -45,10 +48,10 @@ enum MeshQuality { LOW, HIGH }
 @export var mesh_quality := MeshQuality.HIGH :
 	set(value):
 		mesh_quality = value
-		mesh = WATER_MESH_HIGH if mesh_quality == MeshQuality.HIGH else WATER_MESH_LOW
+		mesh = WATER_MESH_HIGH if mesh_quality == MeshQuality.HIGH else _low_mesh()
 		_build_horizon()
 
-## Water beyond the 512 m clipmap, out to this half-size (m). 0 disables it.
+## Water beyond the detailed mesh, out to this half-size (m). 0 disables it.
 @export var horizon_extent := 15000.0 :
 	set(value):
 		horizon_extent = value
@@ -91,7 +94,14 @@ func _ready() -> void:
 
 var _horizon : MeshInstance3D
 
-## Rings from the clipmap's edge (512 m square; 128 edge segments high, 64 low) to the horizon.
+func _low_mesh() -> PlaneMesh:
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(2 * LOW_HALF, 2 * LOW_HALF)
+	plane.subdivide_width = 2 * LOW_HALF - 1
+	plane.subdivide_depth = 2 * LOW_HALF - 1
+	return plane
+
+## Rings from the detailed mesh's edge (HIGH: 512 m square, 4 m spacing) to the horizon.
 func _build_horizon() -> void:
 	if not is_inside_tree(): return
 	if _horizon == null:
@@ -102,7 +112,8 @@ func _build_horizon() -> void:
 		add_child(_horizon)
 	_horizon.visible = horizon_extent > 256.0
 	if _horizon.visible:
-		_horizon.mesh = HorizonMesh.build(256.0, 128 if mesh_quality == MeshQuality.HIGH else 64, horizon_extent)
+		if mesh_quality == MeshQuality.HIGH: _horizon.mesh = HorizonMesh.build(256.0, 128, horizon_extent)
+		else: _horizon.mesh = HorizonMesh.build(float(LOW_HALF), 2 * LOW_HALF, horizon_extent, LOW_RATIO)
 
 func _process(delta : float) -> void:
 	if wave_time >= 0.0:

@@ -51,13 +51,14 @@ that only add ripples keep to `updates_per_second` (50) to save graphics time.
 
 ## Out to the horizon
 
-The detailed water mesh is 512 m across and follows the camera. `horizon_mesh.gd` adds rings around
-it out to 15 km, whose spacing grows with distance. They are stitched to the inner mesh without
-gaps. Fog runs from 1.5 to 12 km and the camera sees 20 km.
+The detailed water mesh follows the camera: 512 m across, or 128 m with the low mesh quality.
+`horizon_mesh.gd` adds rings around it out to 15 km, whose spacing grows with distance. They are
+stitched to the inner mesh without gaps. Fog runs from 1.5 to 12 km and the camera sees 20 km.
 
 Waves keep their full height out to 800 m from the camera, the furthest the orbit view zooms out, and
-are gone at 1200 m. Up to there the rings are finer (spacing 1/64 of the distance, then 1/24). They
-still round crests off a little: at 700 m about 14 % of the height is lost.
+are gone at 1200 m. Up to there the rings are finer (spacing 1/64 of the distance, or 1/48 with
+the low mesh, then 1/24). They still round crests off a little: at 700 m about 12 % of the height is
+lost, or 19 % with the low mesh.
 
 ## Weather
 

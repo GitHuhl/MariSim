@@ -341,7 +341,9 @@ KelvinMeasurement measure_kelvin(const std::vector<double> &heights, int size, d
 
 	// Kelvin angle: the cusp lines bounding the wake. At each downstream station, build the
 	// lateral amplitude profile (max |h| over one wavelength along the track) on each side and
-	// take its outermost local maximum that reaches 30 % of the station's peak: the cusp ridge,
+	// take its outermost local maximum that reaches 20 % of the station's peak: the cusp ridge,
+	// (a hull makes two such ridges, off the bow and off the stern, and the bow's is about 30 %
+	// of the peak at Fr 0.2: a limit there picks one ridge at some stations and the other elsewhere),
 	// whatever transverse or diverging waves lie inside it. The angle is the slope of a straight
 	// line fitted (robustly) through the ridge points, so it doesn't depend on where along a long
 	// hull the V starts (the bow, not the hull's centre).
@@ -361,7 +363,7 @@ KelvinMeasurement measure_kelvin(const std::vector<double> &heights, int size, d
 			const double peak = amp.empty() ? 0.0 : *std::max_element(amp.begin(), amp.end());
 			double cusp = 0.0;
 			for (size_t k = 1; k + 1 < amp.size(); ++k) {
-				if (amp[k] >= amp[k - 1] && amp[k] >= amp[k + 1] && amp[k] >= 0.3 * peak) {
+				if (amp[k] >= amp[k - 1] && amp[k] >= amp[k + 1] && amp[k] >= 0.2 * peak) {
 					cusp = ys[k];
 				}
 			}

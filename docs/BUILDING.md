@@ -62,8 +62,7 @@ nix-build -A nativeTests -A native
 nix-shell --run marisim-smoke
 ```
 
-Both must pass, though the smoke test
-[currently doesn't](trackers/known-problems.md#the-autopilot-berths-crooked). For a visual change, look at the frames in `smoke-out/`.
+Both must pass. For a visual change, look at the frames in `smoke-out/`.
 
 ## What the tests cover
 
@@ -85,18 +84,36 @@ GPU. It fails on any script, shader or engine error. In order:
 | The vessel checker accepts the demo ship and a bare model | `tools/vessel_tool.gd` |
 | Vessels spawn, and their hidden hulls stay hidden | `vessels.tscn` |
 | GPU ship waves equal the CPU reference | `wake_waves_gpu.gd` |
-| A ship's wake has the angle and wavelength of theory | `ship_waves.tscn` |
+| A ship's wake has the angle and wavelength of theory (`gameTests` also tries Low's coarser grid) | `ship_waves.tscn` |
 | Quays reflect and beaches absorb, GPU against CPU | `obstacles_gpu.gd` |
 | Distant ship waves reflect off a quay | `far_waves.tscn` |
 | The autopilot leaves harbour and berths again, physics only | `slice_headless.gd` |
+| Taking over from the autopilot stops the tugs, and it can carry on afterwards | `handover_headless.gd` |
 | Bridge view, and walking, jumping and falling overboard | `ship_cameras.gd` |
 | The same harbour trip, rendered | `slice.tscn` |
 | Speed trial, weather changes and anti-aliasing modes | `open_ocean.tscn` |
+| The wheel, levers and keys, and taking over from the autopilot | `hud.tscn` |
 | The sky from noon to night, full Moon and new Moon | `sky.tscn` |
 | Ship waves, surf and wake in a harbour channel | `harbour.tscn` |
+| Restarting a scene gives the same sea and fog (`gameTests` only) | `restart.gd` |
 
 Frames land in `smoke-out/`; set `MARISIM_SMOKE_OUT` to change that. The arguments are the project
 folder and the number of frames for the simple scenes: `marisim-smoke . 60`.
+
+## On GitHub
+
+Every push to `main` and every pull request runs these builds, and so can you. None of them needs the
+sky dataset, so the sky's own tests aren't included.
+
+| Build | What it runs |
+| --- | --- |
+| `nix-build -A nativeTests.withoutSky` | The unit tests, except the sky model's |
+| `nix-build -A gameTests.quick` | The checks above that render nothing, or only a few frames |
+| `nix-build -A gameTests.scenes` | The rendered test scenes |
+| `nix-build -A benchCheck` | The [speed check](BENCHMARKS.md) of the C++ core |
+
+Each test in `nix/game-tests.nix` is a build of its own, for example `nix-build -A gameTests.harbour`,
+with its output in `result/log`. The workflow is `.github/workflows/checks.yml`.
 
 ## Pinned versions
 

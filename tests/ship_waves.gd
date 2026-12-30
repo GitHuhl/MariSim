@@ -5,6 +5,8 @@ extends Node3D
 ## turbo speed (2 s per frame). Checks the GPU wave field against theory at the ship's actual
 ## speed: Kelvin half-angle and transverse wavelength 2 pi U^2 / g. The turbulence channel must
 ## leave a foam/bubble path along the track behind the stern and nothing ahead or far abeam.
+## With MARISIM_WAVES_LOW set: the same on the Low preset's grid, with one wave step per 1/15 s, as
+## on a slow graphics card.
 ## Exit code 1 on failure.
 ## Run: godot4 --path . res://tests/ship_waves.tscn  (marisim-smoke renders it to frames)
 
@@ -20,6 +22,7 @@ var ship_waves := ShipWaves.new()
 var spray := SprayRenderer.new()
 var wake := WakeRenderer.new() # far ribbon + the lace noise the foam is drawn with
 var ship_id := -1
+var ticks := 1 # step_dts per wave step
 var ship : Node3D
 var frame := 0
 var ok := true
@@ -58,6 +61,9 @@ func _ready() -> void:
 	for i in int(150.0 / sim.get_fixed_dt()): # reach steady speed: an accelerating source distorts the wake
 		sim.step()
 
+	if OS.has_environment("MARISIM_WAVES_LOW"):
+		GraphicsQuality.apply_ship_waves(ship_waves, GraphicsQuality.Level.LOW)
+		ticks = 4
 	add_child(ship_waves)
 	ship_waves.ramp_seconds = 20.0 # the ship is already under way: fade its source in gently (fewer start-up rings)
 	if not ship_waves.setup(sim):
@@ -78,8 +84,8 @@ func _process(delta : float) -> void:
 	if frame <= TURBO_FRAMES:
 		# Interleave physics and wave steps exactly as real time does (the waves must see the hull
 		# move every step, not jump), just many of them per frame.
-		var physics_per_wave := roundi(ship_waves.step_dt / sim.get_fixed_dt())
-		for k in int(2.0 / ship_waves.step_dt):
+		var physics_per_wave := roundi(ticks * ship_waves.step_dt / sim.get_fixed_dt())
+		for k in int(2.0 / (ticks * ship_waves.step_dt)):
 			for i in physics_per_wave:
 				sim.step()
 			ship_waves.update()

@@ -46,6 +46,7 @@ code, see [Building and testing](docs/BUILDING.md).
 
 In the harbour an autopilot sails first; press **P** to take over. **W/S** is the engine, **A/D**
 the helm, **1/2/3** the outside, bridge and on-foot views, **F1** the settings.
+You can also steer with the wheel and levers on the screen, which **Tab** hides and shows.
 [Playing](docs/PLAYING.md) has all the controls.
 
 ## Documentation

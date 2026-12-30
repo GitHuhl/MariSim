@@ -27,7 +27,8 @@ smoke test compares the mask with the recorded ribbon.
 
 `ocean/wake_sim.*` (CPU reference), `assets/wake/wake_waves.gd` (GPU)
 
-- **Solver.** Tessendorf's eWave on a 512 × 512 grid of 0.5 m cells that follows the ship. Each wave
+- **Solver.** Tessendorf's eWave on a 512 × 512 grid of 0.5 m cells (256 × 256 of 1 m on
+  Low) that follows the ship. Each wave
   component is advanced exactly, so waves of every length travel at the right speed and any time step
   is stable. A border absorbs waves that leave.
 - **Source.** The hull's depth in the water, laid on the grid as pressure. Depth is measured from a
@@ -52,7 +53,7 @@ Lessons worth keeping:
   in, which is a real effect (Rabaud and Moisy).
 - Sharp hull ends matter: a smooth round source makes almost no waves at low speed.
 - The wave solver must see the hull move at every wave step. To fast-forward, alternate physics and
-  wave steps.
+  wave steps. Steps of 1/15 s are still short enough at 4.5 m/s: the angle and wavelength hold.
 - The angle is measured by fitting a line through the crest ridge. The fit drops points far off the
   line, because rings left from starting up used to pull it away.
 
