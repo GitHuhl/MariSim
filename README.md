@@ -63,8 +63,8 @@ You can also steer with the wheel and levers on the screen, which **Tab** hides 
 
 ## Credits and licence
 
-MariSim is free software under the [GNU Affero General Public License, version 3 only](LICENSE)
-(AGPL-3.0-only). If you pass on MariSim or a changed version, or let people use a changed version over a
+MariSim is free software under the [GNU Affero General Public License, version 3 or later](LICENSE)
+(AGPL-3.0-or-later). If you pass on MariSim or a changed version, or let people use a changed version over a
 network, you must offer them its source under the same licence. It comes with no warranty.
 
 Imported parts keep their own licences. The ocean renderer comes from

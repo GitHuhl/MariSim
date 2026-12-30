@@ -9,5 +9,5 @@
 - Native code: `native/` (godot-cpp, SCons). In `nix-shell`: `cd native && scons`.
 - Custom code must be usable outside Godot: new simulation logic goes in Godot-free C++ (`native/src/{ocean,physics,sky}`) with a unit test.
 - Physics must stay deterministic (fixed step, seeded RNG; no frame-time dependence).
-- MariSim is AGPL-3.0-only (`LICENSE`). Keep 2Retr0's attribution and the notices for imported code in `licenses/` intact. Record changes to imported code in `docs/THIRD_PARTY.md`.
+- MariSim is AGPL-3.0-or-later (`LICENSE`). Keep 2Retr0's attribution and the notices for imported code in `licenses/` intact. Record changes to imported code in `docs/THIRD_PARTY.md`.
 - Work happens directly on `main`.

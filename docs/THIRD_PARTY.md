@@ -1,6 +1,6 @@
 # Third-party code and data
 
-MariSim itself is [AGPL-3.0-only](../LICENSE). The parts below came from elsewhere and keep their own
+MariSim itself is [AGPL-3.0-or-later](../LICENSE). The parts below came from elsewhere and keep their own
 licences. Their notices must stay in the repository and in every copy of the game.
 
 | Component | Where | Licence | Notes |
