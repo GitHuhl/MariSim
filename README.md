@@ -54,7 +54,7 @@ You can also steer with the wheel and levers on the screen, which **Tab** hides 
 | I want to... | Read |
 | --- | --- |
 | Sail | [Playing](docs/PLAYING.md) |
-| Add my own ship | [Adding user vessels into the game](docs/VESSELS.md) |
+| Add my own ship | [Addon Maker's Guide](docs/VESSELS.md) |
 | Make a harbour | [Harbours](docs/HARBOURS.md) |
 | See what works, what's planned and what's broken | [Trackers](docs/trackers/README.md) |
 | Build, test or change the code | [Building and testing](docs/BUILDING.md), then [Architecture](docs/ARCHITECTURE.md) |

@@ -3,7 +3,7 @@
 **For players and ship makers**
 
 - [Playing](PLAYING.md): scenes, controls and settings
-- [Adding user vessels into the game](VESSELS.md): from a 3D model to a ship that sails
+- [Addon Maker's Guide](VESSELS.md): from a 3D model to a ship that sails
 - [Harbours](HARBOURS.md): the harbour file format
 
 **Trackers** ([overview](trackers/README.md))

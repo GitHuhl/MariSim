@@ -52,4 +52,4 @@ are rarely watertight, and this ignores interiors, loose parts and open decks. T
 length axis and the deck. The bow is at the model's +Z, which is Blender's Front view; only a model that
 lies along X has its finer end taken as the bow. A closed hull mesh supplied with the model is used as it is.
 
-[Adding user vessels](../VESSELS.md#the-hull) covers how to use it.
+The [Addon Maker's Guide](../VESSELS.md#the-hull) covers how to use it.

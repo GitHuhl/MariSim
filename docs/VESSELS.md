@@ -1,4 +1,7 @@
-# Adding user vessels into the game
+# Addon Maker's Guide
+
+How to add your own ship to MariSim. The names MariSim looks for on objects in your model are under
+[Object names](#object-names).
 
 You need a 3D model of the ship as a `.glb` file (glTF 2.0; Blender exports it). MariSim works out
 the rest, and you replace its guesses with real numbers where you have them. No compiling and no
@@ -188,6 +191,8 @@ default 0.3 × beam) and `max_age` (s, default 240).
 | `spray`, `spray_threshold`, `spray_rate`, `spray_plunge` | true, 1.2 m/s, 120, 1.0 | Lower the threshold for light, fast boats |
 
 ## Preparing the model
+
+### Object names
 
 Set these up by naming objects in Blender. Names ignore upper and lower case.
 
