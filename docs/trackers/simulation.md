@@ -50,7 +50,7 @@ This order is a recommendation, not a decision, and starts after the architectur
 | Motion in waves | Partial | The ship heaves, pitches, rolls and slams in the same sea you see. Wave pressure and motion fade with depth as theory says. | Damping is a stand-in, and the water's sideways motion inside a wave does not push the hull. |
 | Steering and turning | Partial | A published ship-handling model, scaled to each hull's dimensions | The reference tanker turns tighter than published (2.86 against 3.3 ship lengths), and the cause is unknown. |
 | Shallow water and banks | Partial | Wider turns, extra drag, squat, and suction toward quays and banks | Bank strength is a rough estimate. Propeller and rudder ignore the depth. |
-| Propellers and thrusters | Partial | Single and twin screws, bow and stern thrusters, and steerable pods | Sideways kick when going astern, and thrust loss when the propeller lifts out |
+| Propellers and thrusters | Partial | Any number of propellers, outboards, bow and stern thrusters, and steerable pods | Sideways kick when going astern, and thrust loss when the propeller lifts out |
 | Engine | Basic | Shaft speed follows the order at a fixed rate. | Power and load limits, fuel, starting and stopping, failures |
 | Wind on the ship | Partial | Steady wind pushes, heels and turns the ship, using the model's own side area. | Gusts, and shelter behind land or other ships |
 | Waves pushing the ship | Basic | Waves slow her from ahead and carry her along when stopped, through the pressure on the hull, plus one average push along the waves. | A check against measured drift and speed loss of real ships. The average push does not depend on wave length and may count some of the push twice. |

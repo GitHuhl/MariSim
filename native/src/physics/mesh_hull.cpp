@@ -227,6 +227,20 @@ MeshHullResult hull_from_triangles(const std::vector<Vec3> &triangles, const Mes
 	}
 	const double xc = 0.5 * (x0 + x1);
 	const double zc = 0.5 * (z0 + z1);
+	// A ship is the same on both sides, but her triangles seldom are: a twisted quad split along one
+	// diagonal to port and the same one to starboard leaves the sides some centimetres apart, enough
+	// to give a small boat a list. Make nearly equal sides equal.
+	double uneven = 0.0;
+	for (size_t k = 0; k < hit.size(); ++k) {
+		uneven = hit[k] ? std::max(uneven, std::abs(xs_port[k] + xs_stbd[k] - 2.0 * xc)) : uneven;
+	}
+	if (uneven < 0.05 * (x1 - x0)) {
+		for (size_t k = 0; k < hit.size(); ++k) {
+			const double half = 0.5 * (xs_stbd[k] - xs_port[k]);
+			xs_port[k] = xc - half;
+			xs_stbd[k] = xc + half;
+		}
+	}
 
 	HullMesh &h = r.hull;
 	const int ring = 2 * nl;
@@ -244,7 +258,11 @@ MeshHullResult hull_from_triangles(const std::vector<Vec3> &triangles, const Mes
 	for (int i = 0; i + 1 < ns; ++i) {
 		for (int q = 0; q + 1 < ring; ++q) {
 			const int a = idx(i, q), b = idx(i, q + 1), c = idx(i + 1, q + 1), d = idx(i + 1, q);
-			h.indices.insert(h.indices.end(), { a, b, c, a, c, d });
+			if (q < nl) {
+				h.indices.insert(h.indices.end(), { a, b, c, a, c, d });
+			} else { // starboard: the mirror image, diagonals too
+				h.indices.insert(h.indices.end(), { a, b, d, b, c, d });
+			}
 		}
 		const int a = idx(i, 0), b = idx(i + 1, 0), c = idx(i + 1, ring - 1), d = idx(i, ring - 1);
 		h.indices.insert(h.indices.end(), { a, b, c, a, c, d }); // deck
@@ -351,10 +369,11 @@ LoadingEstimate finish(const HullMesh &hull, double draft, const Vec3 &g, const 
 	e.centre_of_gravity = g;
 	e.gyration = { 0.25 * length, 0.26 * length, 0.38 * beam };
 	const double phi = 0.5 * M_PI / 180.0;
-	const HydroResult r = heeled(hull, draft, phi, g, params);
+	// Heeled both ways: if the hull is a little lopsided, that gives her a list, not stability.
+	const double torque = 0.5 * (heeled(hull, draft, phi, g, params).hydrostatic_torque.z - heeled(hull, draft, -phi, g, params).hydrostatic_torque.z);
 	const double rho_g_v = params.water_density * params.gravity * e.displacement;
 	// Righting moment about the CoG resists the heel (negative torque about +Z for +heel).
-	e.gm = rho_g_v > 0.0 ? -r.hydrostatic_torque.z / (rho_g_v * std::sin(phi)) : 0.0;
+	e.gm = rho_g_v > 0.0 ? -torque / (rho_g_v * std::sin(phi)) : 0.0;
 	e.km = g.y + e.gm;
 	e.roll_period = e.gm > 0.0 ? 2.0 * M_PI * e.gyration.z / std::sqrt(params.gravity * e.gm) : 0.0;
 	return e;

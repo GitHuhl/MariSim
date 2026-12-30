@@ -34,24 +34,22 @@ void list_units(HullBody &b) {
 		units.push_back(u);
 	};
 	if (b.propulsion.enabled && b.propulsion.max_rpm > 0.0) {
-		if (b.propulsion.shaft_offset > 0.0) {
-			add(PropulsionUnit::ENGINE, -1);
-			add(PropulsionUnit::ENGINE, 1);
-		} else {
-			add(PropulsionUnit::ENGINE, 0);
+		for (size_t i = 0; i < std::max<size_t>(1, b.propulsion.shafts.size()); ++i) {
+			add(PropulsionUnit::ENGINE, int(i));
 		}
 	}
 	for (size_t i = 0; i < b.thrusters.size(); ++i) {
 		add(b.thrusters[i].type == Thruster::AZIMUTH ? PropulsionUnit::POD : PropulsionUnit::TUNNEL, int(i));
 	}
 	b.orders.units = units;
+	b.orders.taken = true;
 }
 
 int unit_side(const HullBody &b, const PropulsionUnit &u) {
-	if (u.type == PropulsionUnit::ENGINE) {
-		return u.index;
+	if (u.type == PropulsionUnit::ENGINE && b.propulsion.shafts.empty()) {
+		return 0;
 	}
-	const double x = b.thrusters[u.index].position_hull.x;
+	const double x = u.type == PropulsionUnit::ENGINE ? b.propulsion.shafts[u.index].position_hull.x : b.thrusters[u.index].position_hull.x;
 	return x < -0.01 ? -1 : (x > 0.01 ? 1 : 0);
 }
 
@@ -111,7 +109,7 @@ void nudge_helm(HullBody &b, double step) {
 }
 
 void apply_orders(HullBody &b) {
-	if (b.orders.units.empty()) {
+	if (!b.orders.taken) {
 		return;
 	}
 	Propulsion &p = b.propulsion;
@@ -119,25 +117,25 @@ void apply_orders(HullBody &b) {
 	for (const PropulsionUnit &u : b.orders.units) {
 		switch (u.type) {
 			case PropulsionUnit::ENGINE:
-				if (u.index == 0) {
-					p.rpm_target = u.order * p.max_rpm;
-				} else {
-					(u.index < 0 ? p.rpm_port_target : p.rpm_stbd_target) = u.order * p.max_rpm;
-				}
+				(p.shafts.empty() ? p.rpm_target : p.shafts[u.index].rpm_target) = u.order * p.max_rpm;
 				break;
 			case PropulsionUnit::POD:
 				// Thrust to port at the stern swings the bow to starboard; at the bow it's the
 				// other way round.
 				b.thrusters[u.index].command = u.order;
-				b.thrusters[u.index].angle_target = (unit_at_bow(b, u) ? 1.0 : -1.0) * b.orders.helm * POD_HELM_ANGLE;
+				b.thrusters[u.index].angle_target = (unit_at_bow(b, u) ? 1.0 : -1.0) * b.orders.helm * b.thrusters[u.index].helm_angle;
 				break;
 			case PropulsionUnit::TUNNEL:
 				b.thrusters[u.index].command = u.order;
 				break;
 		}
 	}
-	if (p.shaft_offset > 0.0) {
-		p.rpm_target = 0.5 * (p.rpm_port_target + p.rpm_stbd_target);
+	if (!p.shafts.empty()) {
+		double sum = 0.0;
+		for (const Shaft &s : p.shafts) {
+			sum += s.rpm_target;
+		}
+		p.rpm_target = sum / double(p.shafts.size());
 	}
 }
 
