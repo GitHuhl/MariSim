@@ -65,6 +65,7 @@ environments/<id>/   environment.toml, map.geojson (harbours only), thumbnail.pn
 | "My vessels" screen | Proposed | None | Install, switch on or off, remove, see problems |
 | Ship editor | Proposed | None | Import a model, turn it to face forward, drag the waterline, save |
 | User environments | Proposed | None | Save weather and time from the game; make harbours in the same editor |
+| Smoke from the model | Working | Any number of named outlets, driven by engine power and wind | |
 | Mooring points and lights from the model | Proposed | Line positions are worked out from the ship's length | Named points in the model |
 | Paint schemes and sounds | Proposed | None | |
 

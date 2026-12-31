@@ -213,6 +213,49 @@ void World::harbour_forces(int index, const BodyKinematics &k, Vec3 &force, Vec3
 	}
 }
 
+namespace {
+
+// Bow thrusters, pods and outboards give about 150 N of thrust per kW at full power.
+constexpr double THRUSTER_WATTS_PER_NEWTON = 6.5;
+
+// Sum over the propellers, each of its own diameter, of the power it takes at the revolutions
+// `rpm_of` gives for it (null: the one unplaced propeller) and the ship's speed `u`.
+template <typename F>
+double propeller_power(const HullBody &b, double u, F rpm_of) {
+	const Propulsion &p = b.propulsion;
+	if (!p.enabled) {
+		return 0.0;
+	}
+	if (p.shafts.empty()) {
+		return shaft_power(p.coefficients, u, rpm_of(nullptr), b.hull_length, b.hydro.water_density);
+	}
+	double power = 0.0;
+	MmgCoefficients own = p.coefficients;
+	for (const Shaft &s : p.shafts) {
+		own.prop_diameter = s.diameter > 0.0 ? s.diameter / b.hull_length : p.coefficients.prop_diameter;
+		power += shaft_power(own, u, rpm_of(&s), b.hull_length, b.hydro.water_density);
+	}
+	return power;
+}
+
+} // namespace
+
+double engine_power(const HullBody &b) {
+	double power = propeller_power(b, b.propulsion.u, [&](const Shaft *s) { return s != nullptr ? s->rpm : b.propulsion.rpm; });
+	for (const Thruster &t : b.thrusters) {
+		power += THRUSTER_WATTS_PER_NEWTON * t.max_thrust * std::pow(std::abs(t.level), 1.5);
+	}
+	return power;
+}
+
+double full_engine_power(const HullBody &b) {
+	double power = propeller_power(b, 0.0, [&](const Shaft *) { return b.propulsion.max_rpm; });
+	for (const Thruster &t : b.thrusters) {
+		power += THRUSTER_WATTS_PER_NEWTON * t.max_thrust;
+	}
+	return power;
+}
+
 // Froude scaling of KVLCC2's service rpm (1.78 rps at L = 320 m): n ~ 1 / sqrt(L).
 static double default_max_rpm(double length) {
 	return 1.1 * 1.78 * 60.0 * std::sqrt(320.0 / length);
@@ -352,6 +395,10 @@ void World::step() {
 	const OceanSurface ocean_surface(waves);
 	const WaterSurface &water = waves.cascade_count() > 0 ? static_cast<const WaterSurface &>(ocean_surface) : flat;
 
+	int outlets = 0;
+	for (const HullBody &b : bodies) {
+		outlets += int(b.smoke_outlets.size());
+	}
 	for (HullBody &b : bodies) {
 		b.previous = b.state;
 		apply_orders(b);
@@ -501,8 +548,13 @@ void World::step() {
 		b.wake.record(time() + dt, stern.x, stern.z, std::hypot(b.state.velocity.x, b.state.velocity.z));
 		spray_field.wind = wind;
 		spray_field.emit(b.spray, b.last.waterline, k.centre_of_mass, k.velocity, k.angular_velocity, time() + dt, dt, b.spray_accumulator);
+		if (!b.smoke_outlets.empty()) {
+			smoke_field.emit(b.smoke, b.smoke_outlets, engine_power(b), full_engine_power(b), b.hull_origin(), b.rotation(), b.state.centre_of_mass,
+					b.state.velocity, b.angular_velocity(), wind, time() + dt, dt, outlets, b.smoke_accumulator);
+		}
 	}
 	spray_field.expire(time() + dt);
+	smoke_field.expire(time() + dt);
 
 	// Far-field wave particles, on their own fixed interval (whole steps).
 	const int64_t every = std::max<int64_t>(1, int64_t(std::llround(far_wave_interval / dt)));

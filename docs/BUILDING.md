@@ -88,6 +88,7 @@ GPU. It fails on any script, shader or engine error. In order:
 | Ship, sea, sky and wake keep the same time at real time, 10x and paused | `time_speed.tscn` |
 | The wake mask matches the recorded wake | `wake.tscn` |
 | The vessel checker accepts the demo ship and a bare model | `tools/vessel_tool.gd` |
+| Smoke comes from the model's smoke points, follows engine power and blows downwind (`gameTests` only) | `vessel_smoke.gd` |
 | Vessels spawn, and their hidden hulls stay hidden | `vessels.tscn` |
 | GPU ship waves equal the CPU reference | `wake_waves_gpu.gd` |
 | A ship's wake has the angle and wavelength of theory (`gameTests` also tries Low's coarser grid) | `ship_waves.tscn` |

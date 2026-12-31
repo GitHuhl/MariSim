@@ -110,6 +110,10 @@ static func outboard_number(node_name : String) -> int:
 static func rudder_number(node_name : String) -> int:
 	return _numbered(node_name, "rudder")
 
+## smoke1, smoke2 and so on: smoke comes out at its origin. Its number, or 0.
+static func smoke_number(node_name : String) -> int:
+	return _numbered(node_name, "smoke")
+
 static func _numbered(node_name : String, kind : String) -> int:
 	var digits := node_name.to_lower().trim_prefix(kind)
 	return int(digits) if digits != node_name.to_lower() and digits.is_valid_int() and int(digits) > 0 else 0
@@ -361,6 +365,13 @@ func spawn(sim : SimWorld, position : PackedFloat64Array, yaw : float) -> int:
 			effects[key] = dynamics_cfg.get_value("effects", key)
 		sim.set_body_effects(body, effects)
 	if body >= 0:
+		var positions := PackedVector3Array()
+		var directions := PackedVector3Array()
+		for p in smoke_points():
+			positions.append(p.position)
+			directions.append(p.direction)
+		sim.set_body_smoke(body, positions, directions, float(dynamics_cfg.get_value("effects", "smoke", 1.0)),
+				float(dynamics_cfg.get_value("effects", "smoke_width", 0.0)))
 		var w := windage()
 		sim.set_body_windage(body, w.lateral, w.frontal, w.centre)
 	if body >= 0 and (has_propulsion() or has_rudder()):
@@ -368,6 +379,17 @@ func spawn(sim : SimWorld, position : PackedFloat64Array, yaw : float) -> int:
 		for t in thruster_settings():
 			sim.add_body_thruster(body, t)
 	return body
+
+## The model's smoke1, smoke2 and so on, by number: { node (its name), position (its origin),
+## direction (the way the smoke blows: the object's own up, Z in Blender) }. Vessel frame.
+func smoke_points() -> Array:
+	var out := []
+	for node in _visual_template.find_children("*", "Node3D", true, false):
+		if smoke_number(node.name) == 0: continue
+		var xf := model_to_vessel * _model_transform(node)
+		out.append({ "node": String(node.name), "position": xf.origin, "direction": xf.basis.y.normalized() })
+	out.sort_custom(func(a, b): return smoke_number(a.node) < smoke_number(b.node))
+	return out
 
 ## True when the model has propellers or dynamics.cfg describes one ([propulsion.*]): the vessel
 ## then manoeuvres with the MMG model (engine and helm via SimWorld.set_body_controls).
@@ -753,6 +775,9 @@ func report() -> String:
 			lines.append("    %-12s %s, %s" % [r.node + ":", "%.1f m to %s" % [absf(r.position.x), "port" if r.position.x < 0.0 else "starboard"] if r.position.x != 0.0 else "centreline",
 					"%.1f m2" % r.area if r.area > 0.0 else "no mesh"])
 		if _visual_template != null:
+			var smoke := smoke_points().map(func(p): return "%s at %.1v" % [p.node, p.position])
+			lines.append("  smoke:         %s" % ("none (add an empty named smoke1 where it comes out)" if smoke.is_empty() else ", ".join(smoke)))
+			if not smoke.is_empty() and not has_propulsion(): lines.append("                 but no engine to make it: add a [propulsion.*] section")
 			var wnd := windage()
 			lines.append("  windage:       side %.0f m2, front %.0f m2, centre %.1f m %s of midship, %.1f m above the keel" % [wnd.lateral, wnd.frontal,
 					absf(wnd.centre.z), "aft" if wnd.centre.z > 0.0 else "forward", wnd.centre.y])

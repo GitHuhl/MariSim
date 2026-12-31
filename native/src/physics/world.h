@@ -17,6 +17,7 @@
 #include "orders.h"
 #include "pacer.h"
 #include "thrusters.h"
+#include "smoke.h"
 #include "spray.h"
 #include "turbulence_source.h"
 #include "wake.h"
@@ -113,6 +114,9 @@ struct HullBody {
 	bool far_waves = true; // emit Kelvin wave particles (step 8)
 	SpraySettings spray;
 	double spray_accumulator = 0.0;
+	std::vector<SmokeOutlet> smoke_outlets; // funnels and exhausts (smoke.h)
+	SmokeSettings smoke;
+	double smoke_accumulator = 0.0;
 
 	BodyState state;
 	BodyState previous; // state one step earlier, for render interpolation
@@ -205,6 +209,9 @@ public:
 	SprayField &spray() { return spray_field; }
 	const SprayField &spray() const { return spray_field; }
 
+	// Exhaust smoke of all bodies (cosmetic, like the spray).
+	const SmokeField &smoke() const { return smoke_field; }
+
 	// Far-field ship waves (step 8): every body with far_waves emits Kelvin wave particles every
 	// far_wave_interval s; they reflect off `obstacles` (not owned; null: open sea).
 	ocean::WaveParticleField &far_waves() { return particles; }
@@ -243,8 +250,14 @@ private:
 	std::vector<double> cascade_times;
 	std::vector<HullBody> bodies;
 	SprayField spray_field;
+	SmokeField smoke_field;
 	ocean::WaveParticleField particles;
 };
+
+// Power (W) all of body b's engines are making now, and the most they can make (at full revolutions
+// with the ship held still): main propellers from their torque, thrusters and pods from their thrust.
+double engine_power(const HullBody &b);
+double full_engine_power(const HullBody &b);
 
 // Hull-frame point of the propeller (centreline, 0.48 L aft of midship, near the keel).
 Vec3 propeller_point_hull(const HullBody &b);

@@ -118,6 +118,9 @@ void SimWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_body_effects", "id", "settings"), &SimWorld::set_body_effects);
 	ClassDB::bind_method(D_METHOD("get_spray_buffer", "capacity"), &SimWorld::get_spray_buffer);
 	ClassDB::bind_method(D_METHOD("get_spray_count"), &SimWorld::get_spray_count);
+	ClassDB::bind_method(D_METHOD("set_body_smoke", "id", "positions", "directions", "amount", "width"), &SimWorld::set_body_smoke);
+	ClassDB::bind_method(D_METHOD("get_smoke_buffer", "capacity"), &SimWorld::get_smoke_buffer);
+	ClassDB::bind_method(D_METHOD("get_smoke_count"), &SimWorld::get_smoke_count);
 	ClassDB::bind_method(D_METHOD("set_obstacles", "obstacles"), &SimWorld::set_obstacles);
 	ClassDB::bind_method(D_METHOD("add_mooring_line", "id", "fairlead", "bollard", "rest_length", "settings"), &SimWorld::add_mooring_line, DEFVAL(-1.0), DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("set_mooring_winch", "line", "target_length"), &SimWorld::set_mooring_winch);
@@ -364,6 +367,7 @@ Dictionary SimWorld::get_body_state(int id) const {
 		thrusters.push_back(td);
 	}
 	d["thrusters"] = thrusters;
+	d["engine_power"] = ph::engine_power(b); // W, all engines together
 	d["wind_force"] = Vector3(b.wind_force.x, b.wind_force.y, b.wind_force.z); // N, world
 	d["drift_force"] = Vector3(b.drift_force.x, b.drift_force.y, b.drift_force.z);
 	return d;
@@ -628,6 +632,56 @@ PackedFloat32Array SimWorld::get_spray_buffer(int capacity) const {
 
 int SimWorld::get_spray_count() const {
 	return int(world.spray().particles().size());
+}
+
+void SimWorld::set_body_smoke(int id, const PackedVector3Array &positions, const PackedVector3Array &directions, double amount, double width) {
+	ERR_FAIL_INDEX(id, world.body_count());
+	ERR_FAIL_COND_MSG(positions.size() != directions.size(), "Smoke needs a direction for each position.");
+	ph::HullBody &b = world.body(id);
+	b.smoke.amount = std::max(0.0, amount);
+	b.smoke.width = std::max(0.0, width);
+	b.smoke_outlets.clear();
+	for (int64_t i = 0; i < positions.size(); ++i) {
+		const Vector3 p = positions[i], d = directions[i].normalized();
+		b.smoke_outlets.push_back({ { p.x, p.y, p.z }, { d.x, d.y, d.z } });
+	}
+}
+
+PackedFloat32Array SimWorld::get_smoke_buffer(int capacity) const {
+	PackedFloat32Array out;
+	ERR_FAIL_COND_V(capacity < 0, out);
+	out.resize(int64_t(capacity) * 16);
+	float *w = out.ptrw();
+	std::fill(w, w + out.size(), 0.0f);
+	const double t = world.render_time();
+	int k = 0;
+	for (const ph::SmokePuff &q : world.smoke().puffs()) {
+		if (k >= capacity) {
+			break;
+		}
+		const double thickness = ph::SmokeField::thickness(q, t);
+		if (thickness <= 0.0) {
+			continue;
+		}
+		const ph::Vec3 p = ph::SmokeField::position(q, t) - world.origin;
+		float *o = w + int64_t(k) * 16;
+		const ph::Vec3 along = ph::SmokeField::stretch(q, t);
+		o[0] = o[10] = float(ph::SmokeField::radius(q, t));
+		o[1] = float(along.x); // the Y axis (second column)
+		o[5] = float(along.y);
+		o[9] = float(along.z);
+		o[3] = float(p.x);
+		o[7] = float(p.y);
+		o[11] = float(p.z);
+		o[12] = float(thickness);
+		o[15] = 1.0f;
+		++k;
+	}
+	return out;
+}
+
+int SimWorld::get_smoke_count() const {
+	return int(world.smoke().puffs().size());
 }
 
 void SimWorld::set_obstacles(const Ref<WakeObstacles> &o) {
