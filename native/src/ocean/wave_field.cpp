@@ -413,6 +413,27 @@ double ShoreFade::factor(double x, double z, double &dx, double &dz) const {
 	return t * t * (3.0 - 2.0 * t);
 }
 
+void WaveField::add_bands(const CascadeField &cascade) {
+	// Four bands per octave, from 200 m waves down.
+	constexpr double LONGEST = 2.0 * PI / 200.0;
+	band_energy.resize(24, { 0.0, 0.0 });
+	cascade.each_variance([&](double k, double variance) {
+		const int i = std::clamp(int(4.0 * std::log2(k / LONGEST)), 0, int(band_energy.size()) - 1);
+		band_energy[i].k += variance * k;
+		band_energy[i].share += variance;
+	});
+	double total = 0.0;
+	for (const WaveBand &b : band_energy) {
+		total += b.share;
+	}
+	wave_bands.clear();
+	for (const WaveBand &b : band_energy) {
+		if (b.share > 0.0) {
+			wave_bands.push_back({ b.k / b.share, b.share / total });
+		}
+	}
+}
+
 int WaveField::add_cascade(const CascadeParams &params) {
 	CascadeField field;
 	const double shortest_tile = std::min(params.tile_length_x, params.tile_length_y);
@@ -425,6 +446,7 @@ int WaveField::add_cascade(const CascadeParams &params) {
 	if (!field.init(params, band, grid, settings.below_surface)) {
 		return -1;
 	}
+	add_bands(field);
 	cascades.push_back(std::move(field));
 	return int(cascades.size()) - 1;
 }

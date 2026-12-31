@@ -16,6 +16,7 @@
 #include "obstacles.h"
 #include "spectrum.h"
 
+#include <cmath>
 #include <vector>
 
 namespace marisim::ocean {
@@ -28,6 +29,12 @@ struct Vec3d {
 struct WaterMotion {
 	double head = 0.0; // m: the waves' share of the pressure, as height of water
 	double rise = 0.0; // m/s: vertical speed of the water, up positive
+};
+
+// Part of the sea's energy, at one wave number.
+struct WaveBand {
+	double k = 0.0; // rad/m
+	double share = 0.0; // of the whole sea's height variance
 };
 
 class CascadeField {
@@ -67,6 +74,16 @@ public:
 	int band() const { return band_limit; }
 	int grid_size() const { return m; }
 	double min_wavelength() const;
+	// Calls into(k, variance) for each kept wave that adds to the height.
+	template <typename F>
+	void each_variance(F &&into) const {
+		for (const Bin &b : bins) {
+			const double variance = (std::norm(b.h0.h0) + std::norm(b.h0.h0_minus_conj)) * p.displacement_scale * p.displacement_scale;
+			if (variance > 0.0) {
+				into(std::sqrt(b.k_vec_x * b.k_vec_x + b.k_vec_y * b.k_vec_y), variance);
+			}
+		}
+	}
 
 private:
 	// Grid coordinates (fractional col, row) of world (x, z), see sample().
@@ -141,7 +158,13 @@ public:
 	// displacement_scale == 0 are kept (so indices match the renderer) but contribute nothing
 	// and cost nothing.
 	int add_cascade(const CascadeParams &params);
-	void clear() { cascades.clear(); }
+	void clear() {
+		cascades.clear();
+		wave_bands.clear();
+		band_energy.clear();
+	}
+	// How the sea's energy is spread over wave lengths, long waves first; shares add up to 1.
+	const std::vector<WaveBand> &bands() const { return wave_bands; }
 	int cascade_count() const { return int(cascades.size()); }
 	const CascadeField &cascade(int i) const { return cascades[i]; }
 
@@ -167,6 +190,9 @@ private:
 	Settings settings;
 	ShoreFade shore;
 	std::vector<CascadeField> cascades;
+	void add_bands(const CascadeField &cascade);
+	std::vector<WaveBand> wave_bands;
+	std::vector<WaveBand> band_energy; // the same before scaling: sums of k * variance and of variance
 };
 
 } // namespace marisim::ocean

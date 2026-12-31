@@ -53,7 +53,7 @@ This order is a recommendation, not a decision, and starts after the architectur
 | Propellers and thrusters | Partial | Any number of propellers, outboards, bow and stern thrusters, and steerable pods | Sideways kick when going astern, and thrust loss when the propeller lifts out |
 | Engine | Basic | Shaft speed follows the order at a fixed rate. | Power and load limits, fuel, starting and stopping, failures |
 | Wind on the ship | Partial | Steady wind pushes, heels and turns the ship, using the model's own side area. | Gusts, and shelter behind land or other ships |
-| Waves pushing the ship | Basic | Waves slow her from ahead and carry her along when stopped, through the pressure on the hull, plus one average push along the waves. | A check against measured drift and speed loss of real ships. The average push does not depend on wave length and may count some of the push twice. |
+| Waves pushing the ship | Basic | Waves slow her from ahead and carry her along when stopped, through the pressure on the hull. Waves her sides throw back push and turn her, by wave length, draft and hull shape. | A check against measured drift and speed loss of real ships. The push is steady, without the slow surges of real wave groups. |
 | Loading and ballast | Basic | Weight and balance are fixed when the ship is loaded. | Cargo, ballast and fuel that change draft and stability during play |
 | Damage and flooding | Missing | Hitting something stops the ship without harm. | Hull damage, flooding, sinking |
 | Sails and other craft | Missing | Engine-driven ships only | Sails, planing speedboats, hovercraft, submarines |
