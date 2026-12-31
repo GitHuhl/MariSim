@@ -15,6 +15,7 @@ uniform sampler2D dissolve_texture : source_color, repeat_enable;
 
 varying float dissolve_factor;
 varying float alpha_fade;
+varying float thinning;
 
 void vertex() {
 	// Billboarding
@@ -22,6 +23,7 @@ void vertex() {
 	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(vec4(length(MODEL_MATRIX[0].xyz),0,0,0), vec4(0,length(MODEL_MATRIX[1].xyz),0,0), vec4(0,0,length(MODEL_MATRIX[2].xyz),0), vec4(0,0,0,1));
 	dissolve_factor = INSTANCE_CUSTOM.z;
 	alpha_fade = INSTANCE_CUSTOM.w;
+	thinning = INSTANCE_CUSTOM.y; // Fainter high above the water
 }
 
 void fragment() {
@@ -29,7 +31,7 @@ void fragment() {
 	ALBEDO = albedo_tex.rgb * foam_color.rgb*vec3(1.65,1.75,1.65);
 
 	float distance_fade = 1.0 - exp(-length(VERTEX.xz)*0.04);
-	ALPHA = albedo_tex.a * max_alpha;
+	ALPHA = albedo_tex.a * max_alpha * thinning;
 	ALPHA *= distance_fade; // Fade
 	ALPHA *= max((alpha_fade + dissolve_factor)*0.5 - texture(dissolve_texture, UV + vec2(sea_time*0.35)).x, 0.0); // Dissolve
 }

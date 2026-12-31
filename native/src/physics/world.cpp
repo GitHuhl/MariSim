@@ -492,6 +492,7 @@ void World::step() {
 
 		const Vec3 stern = b.hull_origin() + b.rotation() * b.wake.settings.stern_point_hull;
 		b.wake.record(time() + dt, stern.x, stern.z, std::hypot(b.state.velocity.x, b.state.velocity.z));
+		spray_field.wind = wind;
 		spray_field.emit(b.spray, b.last.waterline, k.centre_of_mass, k.velocity, k.angular_velocity, time() + dt, dt, b.spray_accumulator);
 	}
 	spray_field.expire(time() + dt);

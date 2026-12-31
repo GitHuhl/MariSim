@@ -116,7 +116,7 @@ public:
 	void set_body_effects(int id, const godot::Dictionary &settings);
 	// Waterline spray as MultiMesh instance data (Transform3D + Color, 16 floats each) at the
 	// interpolated render time, render space; at most `capacity` instances, unused ones zero
-	// (scale 0). Color: (age / life, size, 0, 1).
+	// (scale 0). Color: (age / life, size, opacity, 1).
 	godot::PackedFloat32Array get_spray_buffer(int capacity) const;
 	// Propulsion (step 9): MMG manoeuvring with a propeller and rudder. settings (all optional):
 	// draft (m, default: current immersion), max_rpm, rpm_rate (rpm/s), max_rudder_deg,
@@ -147,6 +147,7 @@ public:
 	// Weather the ships feel: true wind (m/s, compass bearing it blows FROM) and the sea's
 	// significant wave height (m) and the bearing the waves travel TOWARD (mean wave drift).
 	void set_wind(double speed, double from_deg);
+	godot::Vector3 get_wind() const; // m/s, world: the velocity the air moves with
 	void set_wave_drift(double significant_height, double toward_deg);
 	// Windage above the waterline: lateral and frontal projected areas (m^2), centre of the
 	// lateral area (vessel frame). Without it, an estimate from the hull.

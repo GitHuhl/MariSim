@@ -31,12 +31,15 @@ const LOW_RATIO := 1.0 / 48.0 ## vertex spacing / distance
 			if not value[i]: value[i] = WaveCascadeParameters.new()
 			if not value[i].is_connected(&'scale_changed', _update_scales_uniform):
 				value[i].scale_changed.connect(_update_scales_uniform)
+			if not value[i].is_connected(&'wind_changed', _update_wind_uniform):
+				value[i].wind_changed.connect(_update_wind_uniform)
 			value[i].spectrum_seed = Vector2i(rng.randi_range(-10000, 10000), rng.randi_range(-10000, 10000))
 			value[i].time_offset = 120.0 + PI*i # We make sure to choose a time offset such that cascades don't interfere!
 			value[i].time = value[i].time_offset
 		parameters = value
 		_setup_wave_generator()
 		_update_scales_uniform()
+		_update_wind_uniform()
 
 @export_group('Performance Parameters')
 @export_enum('128x128:128', '256x256:256', '512x512:512', '1024x1024:1024') var map_size := 1024 :
@@ -213,6 +216,13 @@ func _update_scales_uniform() -> void:
 	SPRAY_MAT.set_shader_parameter(&'map_scales', map_scales)
 	WATER_MAT.set_shader_parameter(&'map_offsets', map_offsets)
 	SPRAY_MAT.set_shader_parameter(&'map_offsets', map_offsets)
+
+## Spray off the crests blows with the first cascade's wind, which is the wind the ships feel
+## (Weather keeps the two together).
+func _update_wind_uniform() -> void:
+	if parameters.is_empty(): return
+	var angle := deg_to_rad(parameters[0].wind_direction)
+	SPRAY_MAT.set_shader_parameter(&'wind', Vector2(cos(angle), sin(angle)) * parameters[0].wind_speed)
 
 func _update_water(delta : float) -> void:
 	if wave_generator == null: _setup_wave_generator()

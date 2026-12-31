@@ -85,6 +85,16 @@ Drops leave the waterline where the hull drives into the water, or the water cli
 than 1.2 m/s. More speed throws more of them. Each drop's flight is a formula from launch to landing,
 so drops cost nothing per step. Random numbers are seeded and runs are identical.
 
+The wind that pushes the ships also carries the drops. Air drag brings a drop up to the wind's speed,
+which is lower near the sea than at 10 m (logarithmic profile, 82 % for a drop that rises 2.3 m). In a
+12 m/s wind a drop that flies for 1.5 s lands about 6 m further downwind. The hull gives no shelter.
+
+Drops thin out as they rise: 1.2 m above the launch point about a third of the opacity is left, and it
+doesn't come back on the way down. That height was chosen by eye.
+
+Spray off the wave crests (`sea_spray_particle.gdshader`) drifts by the same drag law and thins out
+where the water has dropped away beneath it.
+
 ## Waves far from the ship
 
 `ocean/wave_particles.*`, `assets/wake/far_wave_renderer.gd`

@@ -2,6 +2,7 @@
 class_name WaveCascadeParameters extends Resource
 
 signal scale_changed
+signal wind_changed
 
 ## Denotes the distance the cascade's tile should cover (in meters).
 @export var tile_length := Vector2(50, 50) :
@@ -13,9 +14,9 @@ signal scale_changed
 
 ## Denotes the average wind speed above the water (in meters per second). Increasing makes waves steeper and more 'chaotic'.
 @export var wind_speed := 20.0 :
-	set(value): wind_speed = max(0.0001, value); should_generate_spectrum = true; _wind_speed = [wind_speed]
+	set(value): wind_speed = max(0.0001, value); should_generate_spectrum = true; _wind_speed = [wind_speed]; wind_changed.emit()
 @export_range(-360, 360) var wind_direction := 0.0 :
-	set(value): wind_direction = value; should_generate_spectrum = true; _wind_direction = [deg_to_rad(value)]
+	set(value): wind_direction = value; should_generate_spectrum = true; _wind_direction = [deg_to_rad(value)]; wind_changed.emit()
 ## Denotes the distance from shoreline (in kilometers). Increasing makes waves steeper, but reduces their 'choppiness'.
 @export var fetch_length := 550.0 :
 	set(value): fetch_length = max(0.0001, value); should_generate_spectrum = true; _fetch_length = [fetch_length]

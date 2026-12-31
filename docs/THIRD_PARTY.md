@@ -56,6 +56,8 @@ Anything not listed is as imported. Record new changes here.
 - `water.gd`: the low mesh quality is generated, and `clipmap_low.obj` is gone. Its 4 to 8 m spacing
   drew the sea up to 0.2 m away from where ships float.
 - `wave_generator.gd`: the displacement texture can be read back, for the tests.
+- `sea_spray_particle.gdshader`, `sea_spray.gdshader`: spray blows downwind and thins out where the water
+  drops away beneath it. `water.gd` hands them the first layer's wind.
 
 **Additions to `water.gdshader`.** Each leaves the picture as it was while its input isn't set.
 
