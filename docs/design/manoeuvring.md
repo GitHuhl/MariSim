@@ -95,6 +95,12 @@ Propeller and rudder don't change in shallow water, and ships don't affect each 
   motion, with drag factors of 0.7 head-on and 0.9 abeam. She heels to leeward and swings into the
   wind. The coaster at rest in 15 m/s from the side drifts 57 m in two minutes with her bow 44° into
   the wind.
+- **Gusts and shifts** (`physics/wind.*`) follow the spectrum measured at Frøya off Norway (NORSOK N-003,
+  ISO 19901-1), from half an hour down to 8 s; shorter gusts average out over a ship. Across the wind
+  they have 0.77 of the strength along it, as measured at the FINO 1 platform. In 15 m/s the speed
+  varies by 1.47 m/s and the direction by 4.4° (standard deviations; ISO gives 1.48 m/s), and the
+  highest speed in 20 hours is 21.4 m/s. Gusts travel downwind. They are a sum of 32 waves with
+  seeded phases, so the wind depends only on place and time and runs are identical.
 - **Waves** push through the [pressure on the hull](hull-physics.md#waves-carrying-a-ship-along).
   On top comes the push of the waves her sides throw back, which that pressure leaves out
   (`wave_drift.cpp`). It follows the ITTC's method for short waves: deep hulls throw back more, long

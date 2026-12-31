@@ -104,6 +104,7 @@ void add_sea(World &w) {
 		w.add_ocean_cascade(sea[i], time_offset(int(i)));
 	}
 	w.wind = { 8.0, 0.0, 6.0 };
+	w.gusts.strength = 1.0;
 	w.wave_hs = 2.0;
 }
 

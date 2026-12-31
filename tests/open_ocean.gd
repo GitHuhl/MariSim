@@ -62,6 +62,11 @@ func _process(_delta : float) -> void:
 		var com : PackedFloat64Array = st.centre_of_mass
 		var surface : float = scene.sim.get_ocean_height(com[0], com[2])
 		print("open_ocean: %.0f s, %.1f kn, heading %.1f deg, CoG %.2f m above the local surface" % [scene.sim.get_time(), kn, st.heading_deg, com[1] - surface])
+		var mean : Vector3 = scene.sim.get_wind()
+		var gust : Vector3 = scene.sim.get_wind_at_body(scene.ship_id)
+		var spray : Vector2 = scene.water.SPRAY_MAT.get_shader_parameter(&"wind")
+		_check(mean.distance_to(gust) > 0.001 and mean.distance_to(gust) < 0.6 * mean.length(), "the wind varies about its mean: %.1f, mean %.1f m/s" % [gust.length(), mean.length()])
+		_check(spray.distance_to(Vector2(gust.x, gust.z)) < 0.01, "crest spray feels the gusts")
 		_check(kn > 9.0 and kn < 14.0, "full ahead: 9-14 kn (%.1f)" % kn)
 		_check(com[1] - surface > -1.0 and com[1] - surface < 3.0, "afloat")
 		_finish()

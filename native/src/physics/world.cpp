@@ -130,7 +130,8 @@ void World::weather_forces(HullBody &b, const BodyKinematics &k, Vec3 &force, Ve
 	// lateral area (so she heels, and weathervanes when the superstructure is aft). Isherwood-
 	// level coefficients: 0.7 head-on, 0.9 abeam.
 	b.wind_force = {};
-	const Vec3 rel{ wind.x - k.velocity.x, 0.0, wind.z - k.velocity.z };
+	const Vec3 air = wind_at(k.centre_of_mass, time());
+	const Vec3 rel{ air.x - k.velocity.x, 0.0, air.z - k.velocity.z };
 	const double vr = std::hypot(rel.x, rel.z);
 	if (vr > 1e-3 && b.wind_lateral_area > 0.0) {
 		const double q = 0.5 * air_density * vr;
@@ -546,11 +547,11 @@ void World::step() {
 
 		const Vec3 stern = b.hull_origin() + b.rotation() * b.wake.settings.stern_point_hull;
 		b.wake.record(time() + dt, stern.x, stern.z, std::hypot(b.state.velocity.x, b.state.velocity.z));
-		spray_field.wind = wind;
+		spray_field.wind = wind_at(k.centre_of_mass, time());
 		spray_field.emit(b.spray, b.last.waterline, k.centre_of_mass, k.velocity, k.angular_velocity, time() + dt, dt, b.spray_accumulator);
 		if (!b.smoke_outlets.empty()) {
 			smoke_field.emit(b.smoke, b.smoke_outlets, engine_power(b), full_engine_power(b), b.hull_origin(), b.rotation(), b.state.centre_of_mass,
-					b.state.velocity, b.angular_velocity(), wind, time() + dt, dt, outlets, b.smoke_accumulator);
+					b.state.velocity, b.angular_velocity(), wind_at(b.state.centre_of_mass, time()), time() + dt, dt, outlets, b.smoke_accumulator);
 		}
 	}
 	spray_field.expire(time() + dt);

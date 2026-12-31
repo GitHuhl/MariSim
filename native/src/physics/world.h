@@ -19,6 +19,7 @@
 #include "thrusters.h"
 #include "smoke.h"
 #include "spray.h"
+#include "wind.h"
 #include "turbulence_source.h"
 #include "wake.h"
 
@@ -222,7 +223,13 @@ public:
 	// Weather the ships feel besides the waves: true wind (velocity the air moves with, world,
 	// m/s, 10 m up) and the sea's significant wave height (m) and travel direction (unit,
 	// horizontal) for the push of the waves they throw back (wave_drift.h).
-	Vec3 wind;
+	Vec3 wind; // the mean
+	Gusts gusts; // how it varies about the mean; steady unless gusts.strength is set
+	// The true wind at a place and time (e.g. render_time()), gusts included.
+	Vec3 wind_at(const Vec3 &place, double time) {
+		gusts.set_mean(wind);
+		return gusts.at(place, time);
+	}
 	double wave_hs = 0.0;
 	Vec3 wave_direction{ 1.0, 0.0, 0.0 };
 	double air_density = 1.225;

@@ -78,8 +78,8 @@ blue bar is what the engine is doing. Linked levers move together; press "Levers
 them. Each tunnel thruster has a slider below, pushing its own end of the ship.
 
 **The bar along the top** shows who is steering, speed through the water, compass heading, the time
-and the view. In shallow water it adds the depth under the keel, and it shows the time speed when that
-isn't real time.
+and the view, plus the wind of the moment: where it blows from and how hard. In shallow water it adds
+the depth under the keel, and it shows the time speed when that isn't real time.
 
 ## Settings (F1)
 
@@ -99,7 +99,7 @@ version, and the panel warns when you combine them.
 and the picture a little softer. Auto is 67% with Low, 75% with Medium
 and full size with High.
 
-**Weather:** seven sea states from calm to storm, or your own wind speed and direction, wave
+**Weather:** seven sea states from calm to storm, or your own wind speed and direction, gusts, wave
 height, swell and visibility. The ship feels the new sea too.
 
 **Time:** paused, real time, 2x, 5x or 10x, to get a big ship up to speed or pass a quiet stretch. It

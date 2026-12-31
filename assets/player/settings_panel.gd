@@ -122,6 +122,7 @@ func setup(w : Weather, sky_system : SkySystem, lighting : GraphicsQuality.Level
 			_weather_edited())
 	_slider(box, "wind", "Wind", 0.0, 30.0, 0.5, func(v): return "%.0f kn" % (v * 3600.0 / 1852.0))
 	_slider(box, "wind_from", "Wind from", 0.0, 359.0, 1.0, func(v): return "%03d°" % int(v))
+	_slider(box, "gusts", "Gusts", 0.0, 2.0, 0.05, func(v): return "%.2f x" % v)
 	_slider(box, "wave", "Wave height", 0.0, 2.5, 0.05, func(v): return "%.2f x" % v)
 	_slider(box, "swell", "Swell", 0.0, 2.0, 0.05, func(v): return "%.2f x" % v)
 	_slider(box, "visibility", "Visibility", 500.0, 20000.0, 100.0, func(v): return "%.1f km" % (v / 1000.0))
@@ -250,6 +251,7 @@ func _sync_weather_controls() -> void:
 	_quiet = true
 	_set_slider("wind", weather.wind_speed)
 	_set_slider("wind_from", weather.wind_from)
+	_set_slider("gusts", weather.gusts)
 	_set_slider("wave", weather.wave_scale)
 	_set_slider("swell", weather.swell)
 	_set_slider("visibility", weather.visibility)
@@ -310,6 +312,7 @@ func _slider(parent : Control, key : String, label : String, lo : float, hi : fl
 		match key:
 			"wind": weather.wind_speed = value
 			"wind_from": weather.wind_from = value
+			"gusts": weather.gusts = value
 			"wave": weather.wave_scale = value
 			"swell": weather.swell = value
 			"visibility": weather.visibility = value

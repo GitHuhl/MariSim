@@ -1685,6 +1685,73 @@ void test_propellers() {
 			"propeller shape: no slant, no answer");
 }
 
+// Gusts and shifts: strength and spectrum as published, travelling with the wind, repeatable.
+void test_gusts() {
+	const double U = 15.0;
+	Gusts g;
+	g.strength = 1.0;
+	g.set_mean({ 0.0, 0.0, U }); // blowing toward +z: across is x
+	double su = 0.0, sv = 0.0, uu = 0.0, vv = 0.0, turn = 0.0, step = 0.0, last = 0.0, top = 0.0;
+	const int n = 20 * 3600; // 20 h, once a second
+	for (int i = 0; i < n; ++i) {
+		const Vec3 w = g.at({}, i);
+		su += w.z;
+		sv += w.x;
+		uu += (w.z - U) * (w.z - U);
+		vv += w.x * w.x;
+		const double dir = std::atan2(w.x, w.z) * 180.0 / M_PI;
+		turn += dir * dir;
+		const double speed = std::hypot(w.x, w.z);
+		top = std::max(top, speed);
+		step = std::max(step, i > 0 ? std::abs(speed - last) : 0.0);
+		last = speed;
+	}
+	const double sigma = std::sqrt(uu / n), across = std::sqrt(vv / n);
+	const double intensity = 0.06 * (1.0 + 0.043 * U); // ISO 19901-1, the whole hour's spectrum
+	std::printf("INFO gusts in 15 m/s: sigma %.2f m/s (ISO %.2f), top %.1f m/s, direction +-%.1f deg (1 sigma), fastest change %.2f m/s per s\n", sigma,
+			intensity * U, top, std::sqrt(turn / n), step);
+	check(std::abs(su / n - U) < 0.05 && std::abs(sv / n) < 0.05, "gusts: the mean wind stays the mean (m/s)", su / n, U);
+	check(sigma > 0.75 * intensity * U && sigma < 1.05 * intensity * U, "gusts: turbulence intensity near ISO 19901-1's", sigma / U, intensity);
+	check(std::abs(across / sigma / Gusts::ACROSS - 1.0) < 0.05, "gusts: across the wind 0.77 of along it", across / sigma, Gusts::ACROSS);
+	// Variance the spectrum holds between the longest and shortest period, integrated finely.
+	double var = 0.0;
+	const double lo = std::log(1.0 / Gusts::LONGEST), hi = std::log(1.0 / Gusts::SHORTEST);
+	for (int i = 0; i < 10000; ++i) {
+		const double f = std::exp(lo + (hi - lo) * (i + 0.5) / 10000);
+		var += Gusts::spectrum(f, U) * f * (hi - lo) / 10000;
+	}
+	check(std::abs(sigma / std::sqrt(var) - 1.0) < 0.05, "gusts: the sum of sines holds the spectrum's variance (sigma, m/s)", sigma, std::sqrt(var));
+	const Vec3 here = g.at({ 40.0, 0.0, 0.0 }, 100.0), later = g.at({ 0.0, 0.0, 300.0 }, 100.0 + 300.0 / U);
+	check(length(here - later) < 1e-9, "gusts: travel downwind with the mean wind (m/s)", length(here - later), 0.0);
+	g.strength = 0.0;
+	check(length(g.at({}, 5.0) - Vec3{ 0.0, 0.0, U }) == 0.0, "gusts: none at strength 0");
+	g.strength = 1.0;
+	g.set_mean({});
+	check(length(g.at({}, 5.0)) == 0.0, "gusts: calm stays calm");
+
+	// A ship lying stopped feels them, the same way every time.
+	auto run = [](double strength) {
+		World w;
+		const HullMesh hull = make_ship_hull(ShipHullShape());
+		w.add_hull_body(hull, RHO * displaced_volume_at_draft(hull, 3.5), { 0, 4.5, 1.0 }, { 15, 15.6, 4.56 }, { 0, -3.5, 0 }, 0.0);
+		w.estimate_mmg(0, 3.5);
+		w.enable_mmg(0, 3.5);
+		w.wind = { 15.0, 0.0, 0.0 };
+		w.gusts.strength = strength;
+		double least = 1e18, most = 0.0;
+		for (int i = 0; i < 120 * 120; ++i) {
+			w.step();
+			const double f = length(w.body(0).wind_force);
+			least = std::min(least, f);
+			most = std::max(most, f);
+		}
+		return std::make_pair(w.body(0).state, most / least);
+	};
+	const auto a = run(1.0), b = run(1.0), steady = run(0.0);
+	check(a.second > 1.3 * steady.second, "gusts: the push on a ship rises and falls (most / least)", a.second, steady.second);
+	check(same_state(a.first, b.first), "gusts: bit-identical between runs");
+}
+
 // Thrusters: bow tunnel thruster, twin screws, azimuth drive.
 void test_thrusters() {
 	auto make = []() {
@@ -2013,7 +2080,7 @@ void test_harbour() {
 // Exhaust smoke: follows the engines' power and the wind.
 void test_smoke() {
 	// A 60 m ship held on the spot, her engine already turning at `share` of full revolutions.
-	auto run = [](double share, const Vec3 &wind, int outlets, double seconds = 10.0) {
+	auto run = [](double share, const Vec3 &wind, int outlets, double seconds = 10.0, double gusts = 0.0) {
 		World w;
 		const HullMesh hull = make_ship_hull(ShipHullShape());
 		w.add_hull_body(hull, RHO * displaced_volume_at_draft(hull, 3.5), { 0, 4.5, 1.0 }, { 15, 15.6, 4.56 }, { 0, -3.5, 0 }, 0.0);
@@ -2026,6 +2093,7 @@ void test_smoke() {
 		b.propulsion.rpm = share * 280.0;
 		const BodyState still = b.state;
 		w.wind = wind;
+		w.gusts.strength = gusts;
 		for (int i = 0; i < int(seconds * 120); ++i) {
 			b.propulsion.rpm = b.propulsion.rpm_target = share * 280.0;
 			b.state = still;
@@ -2093,6 +2161,16 @@ void test_smoke() {
 		same = again.smoke().puffs()[i].p0.x == windy.smoke().puffs()[i].p0.x && again.smoke().puffs()[i].drift.x == windy.smoke().puffs()[i].drift.x;
 	}
 	check(same, "smoke: bit-identical between runs");
+	// Each puff leaves with the gusting wind of that moment (and a little turbulence of its own).
+	World gusty = run(1.0, { 10.0, 0.0, 0.0 }, 1, 20.0, 1.0);
+	Vec3 drift, air;
+	const double puffs = double(gusty.smoke().puffs().size());
+	for (const SmokePuff &p : gusty.smoke().puffs()) {
+		drift += p.drift * (1.0 / puffs);
+		air += gusty.wind_at(gusty.body(0).state.centre_of_mass, p.t0) * (1.0 / puffs);
+	}
+	check(length(drift - air) < 0.2 && length(air - gusty.wind) > 0.3, "smoke: blows with the gusts (m/s off them, and they off the mean)", length(drift - air),
+			length(air - gusty.wind));
 	const World many = run(1.0, {}, 40, 20.0);
 	check(int(many.smoke().puffs().size()) <= SmokeField::MAX_PUFFS && many.smoke().puffs().size() >= 80, "smoke: many outlets stay within the budget (puffs)", double(many.smoke().puffs().size()), SmokeField::MAX_PUFFS);
 }
@@ -2126,6 +2204,7 @@ int main() {
 	test_mmg_in_world();
 	test_restricted_water();
 	test_propellers();
+	test_gusts();
 	test_thrusters();
 	test_orders();
 	test_added_mass_and_weather();
